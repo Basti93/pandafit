@@ -27,6 +27,12 @@ import type { MealAt } from '../essen/meals-view';
 import { CoachLine } from '../today/CoachLine';
 import { dayClip } from '../../tracking/ui/panda-day';
 import { dayLine } from '../../shared/day-text';
+import { ridesOf } from '../../tracking/ui/bike-view';
+import { lastFeedback } from '../../tracking/ui/last-feedback';
+
+const readClosed = (storage: { getItem(k: string): string | null }, key: string): string[] => {
+  try { const v: unknown = JSON.parse(storage.getItem(key) ?? '[]'); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; } catch { return []; }
+};
 
 /** "14:44" today, "gestern 13:34" the day before, "Sa., 13:34" earlier: an old open workout shows as old. */
 export const sinceText = (ms: number, now: number): string => {
@@ -59,6 +65,18 @@ export function Heute({ goTraining, goRun, goBike, goCoach, goQuestion, skipQues
   const workouts = usePortRecords(port, 'workout').records;
   const activities = usePortRecords(port, 'activities').records;
   const open = (workouts ?? []).filter((r) => bodyOf('workout', r).endMs === null).sort((x, y) => bodyOf('workout', y).startMs - bodyOf('workout', x).startMs)[0];
+
+  // Bo's newest feedback on the last training (strength or ride); "Schließen" hides that one until a new one arrives.
+  const rideRecords = usePortRecords(port, 'ride').records;
+  const feedbackKey = `pandafit.feedback.closed.${account}`;
+  const [closedFeedback, setClosedFeedback] = useState<string[]>(() => readClosed(env.storage, feedbackKey));
+  // Only once workouts and rides are loaded, so the bubble does not flip from one feedback to another.
+  const feedback = !open && workouts !== null && rideRecords !== null ?lastFeedback({ plan: p, rides: ridesOf(rideRecords), workouts, nowMs: now }) : null;
+  const closeFeedback = (id: string) => {
+    const next = [...closedFeedback, id].slice(-20);
+    setClosedFeedback(next);
+    try { env.storage.setItem(feedbackKey, JSON.stringify(next)); } catch { /* then it only stays hidden until the page reloads */ }
+  };
 
   const complaints = usePortRecords(port, 'complaint').records;
   const finished = latestFinishedStrength(workouts, now);
@@ -148,6 +166,12 @@ export function Heute({ goTraining, goRun, goBike, goCoach, goQuestion, skipQues
       {week.loaded && <WeekPath days={week.path} kicker="Dein Weg diese Woche" count={week.count} onPick={setSheetDate} />}
       <CoachLine still={!!open} text={dayLine(daytexts, account, dayKey).text} onAsk={goCoach} onProposal={proposals.length > 0 ? goCoach : undefined}
         pose={dayReady ? dayClip({ today, dateKey: dayKey, mobility: !!session, finisher: !!finisher, open: !!open, offset: 0 }) ?? 'greet' : undefined} />
+      {feedback && !closedFeedback.includes(feedback.id) && (
+        <section aria-label="Zu deinem letzten Training" className="tk-feedback">
+          <p className="tk-kicker">Zu deinem letzten Training</p>
+          <BoBubble portrait="mini" actions={<button type="button" className="link muted" onClick={() => closeFeedback(feedback.id)}>Schließen</button>}>{feedback.text}</BoBubble>
+        </section>
+      )}
       {/* One "Jetzt dran": an open workout, then the summary of the one just ended, then the finish card, then the day of the plan. */}
       {open ? (
         <MainCard kicker="Läuft noch" title={bodyOf('workout', open).title} text={`Seit ${sinceText(bodyOf('workout', open).startMs, now)}`} label="Training läuft noch"
