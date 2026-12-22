@@ -307,6 +307,22 @@ describe('suggestNext and the place in the workout', () => {
     expect(suggest('ip', ws, NOW, PLATES, plan)).toEqual({ weightKg: 40, reps: 9, why: 'progress' });
     expect(suggestNext('ip', ws, NOW, PLATES, plan, 6)).toMatchObject({ weightKg: 30, why: 'keep', reason: REASONS['few-sessions'] });
   });
+  it('a stale match does not count while the exercise was done since at another place', () => {
+    // Fresh long ago and light, recently after presses and heavier.
+    const ws = [wk(40, [[30, 8], [30, 8]], 'ip'), tired(14, 6, [[40, 8], [40, 8]]), tired(7, 6, [[40, 9], [40, 9]])];
+    expect(why(suggestNext('ip', ws, NOW, PLATES, plan, 0))).toEqual({ weightKg: 40, why: 'keep', reason: REASONS['other-position'] });
+    const ladder = ladderFor('ip', PLATES, ws, NOW, plan);
+    expect(suggestNext('ip', ws, NOW, PLATES, plan, 12).weightKg).toBe(snapDown(40 * 0.82, ladder));
+  });
+  it('a newer, heavier and more tired session is the floor for a fresher day', () => {
+    const ws = [wk(21, [[30, 8], [30, 8]], 'ip'), wk(14, [[30, 8], [30, 8]], 'ip'), tired(7, 6, [[40, 8], [40, 8]])];
+    expect(why(suggestNext('ip', ws, NOW, PLATES, plan, 0))).toEqual({ weightKg: 40, why: 'keep', reason: REASONS['other-position'] });
+  });
+  it('a real long break still steps back, whatever the place', () => {
+    const ws = [wk(90, [[30, 8], [30, 8]], 'ip'), tired(40, 6, [[40, 8], [40, 8]])];
+    const ladder = ladderFor('ip', PLATES, ws, NOW, plan);
+    expect(why(suggestNext('ip', ws, NOW, PLATES, plan, 0))).toEqual({ weightKg: snapDown(40 * 0.9, ladder), why: 'step-back', reason: REASONS['long-break'] });
+  });
   it('keeps bodyweight and assisted work as it is', () => {
     const body = [wk(7, [[null, 10], [null, 10]], 'ip')];
     expect(suggestNext('ip', body, NOW, { type: 'bodyweight_reps', primaryMuscle: 'chest' }, plan, 6)).toMatchObject({ weightKg: null, why: 'keep' });

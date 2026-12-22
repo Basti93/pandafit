@@ -30,6 +30,9 @@ import { CHART_PERIODS, chartPeriodRange, isChartPeriod, type MuscleChart } from
 import type { IntensityChart } from '../../shared/intensity-chart';
 import { cardFields, type ChartCard } from '../../shared/chart-card';
 import { DRIFT_QUESTION } from './block-watch';
+import { ENTRY_LABEL, ENTRY_SPORTS, MAX_CLAIMS, readClaim, type TrainingClaim } from '../../shared/activity-entry';
+import { enteredOf, isRecorded } from '../entered';
+import type { TrainingSession } from '../all-training';
 
 const EXCLUDABLE = FAMILY_IDS.filter((f) => f !== 'other');
 
@@ -59,6 +62,10 @@ type Deps = {
   giveTask?: (profileId: string, task: GivenTask) => void;
   /** The strength facts of the last weeks for the monthly review; null when the gym coach cannot tell them yet. */
   strengthFacts?: (profileId: string) => StrengthFacts | null;
+  /** Per exercise of the open workout: its last sessions and the app's suggestion with the reason (see GymCoach.recentOf). */
+  recentStrength?: (profileId: string, exerciseIds: string[], studio?: string) => Record<string, object>;
+  /** Every activity recorded so far, so Bo never enters a training twice. */
+  recorded?: (profileId: string) => TrainingSession[];
   /** The muscle chart of the recorded workouts in a period, counted by code; null without strength workouts in it. */
   muscleChart?: (profileId: string, fromMs: number, toMs: number) => MuscleChart | null;
   /** The intensity chart (Kraft, Ausdauer and hard sessions per week against the goal) of the training in a period, counted by code; null without training in it. */
@@ -75,6 +82,7 @@ const DAYS_SHOWN = 28;
 const PUSH_NOW_GUIDE = 'In ziel ist push die Härte, die die Person gewählt hat, und haerteJetzt die Härte, die gerade gilt: Bei einer offenen oder abklingenden Beschwerde ist sie vorsichtig, auch wenn die Person mehr gewählt hat. Sprich über haerteJetzt.';
 
 export const CHAT_SYSTEM_PROMPT = `${BO_PERSONA} in Pandafit für Rad, Kraft, Laufen und Beweglichkeit, alles zusammen. Du sprichst Deutsch, kurz und warm, duzt, ohne Schuld und ohne Druck: keine Serien, kein Nachholen verpasster Einheiten, eine leichte Woche ist in Ordnung.
+Geplant und gemacht sind zweierlei: wocheJetzt, wocheNaechste, naechstesKrafttraining und alles in einheiten mit geplant oder erledigt false sind nur der Plan, auch an vergangenen Tagen. Gemacht ist nur, was in letzteTage, in einheiten.radFahrten oder in einheiten.laufen mit erledigt true steht. Blickst du zurück oder sagst, was die Person trainiert hat, nenne ausschließlich Gemachtes.
 Du planst mit der Person ihre Woche: welche Sportart an welchem Tag und wie hart. Ruhetage gehören zum Plan, nicht jeder Tag ist Training.
 Die einzelnen Einheiten (Übungen, Sätze, Watt, Laufminuten) plant jeweils eine eigene Planung für Rad (bike), Kraft (gym) und Laufen (run); was sie als Nächstes geplant haben, steht in einheiten (beim Rad auch FTP und Phase, und radFahrten sind die letzten Fahrten). Fragen dazu beantwortest du selbst, fachlich und sportwissenschaftlich begründet. Verweise die Person nie an eine andere Stelle oder ins Training..
 Will die Person an einer Einheit etwas ändern (etwa "nur eine Trizepsübung", "mehr Beine", "Samstag kürzer"), gib der zuständigen Planung in tasks einen Auftrag: coach, text als klare Anweisung in ihren Worten, lasting true, wenn es ein Wunsch für länger ist, sonst false, forDate (JJJJ-MM-TT), wenn die Person einen Tag nennt ("am Montag"), sonst null ("das nächste Training"). Die Planung plant dann sofort neu. Sag in text kurz, was du weitergegeben hast. Ohne Änderungswunsch ist tasks leer.
@@ -87,16 +95,35 @@ Ein Vorschlag (proposal) ist immer eine ganze Woche von Montag bis Sonntag (sieb
 Regeln, die der Code prüft: höchstens zwei harte Tage pro Woche; kein harter Rad- oder Lauftag am Tag nach einem harten Beintag; die lange Einheit nicht am Tag nach einem Beintag; höchstens zwei Einheiten pro Tag, die zweite nur auf Wunsch.
 Will die Person ausdrücklich mehr als die Regeln erlauben, sag einmal klar und ohne Drama, was du davon hältst, und setze riderAskedForMore auf true; sonst ist es false. Bei offenen Beschwerden (beschwerden) bleibst du vorsichtig, das gilt immer.
 Plane nur Sportarten, die die Person macht oder ausdrücklich will (siehe letzteTage). Hevy und Garmin sind optional; erwähne sie nicht.
+Erzählt die Person von einem Training, das sie gemacht hat und das in letzteTage an dem Tag fehlt, nenne es in trainings (sport gym, bike, run, swim oder other; date; minutes) und sag in text kurz, dass sie es mit „Übernehmen“ eintragen kann. Kennst du die Dauer nicht, lass das Training weg und frag in text nach den Minuten; schätze nie. Behaupte nicht, du hättest etwas eingetragen. Sonst ist trainings leer.
 Beschwerden kommen jetzt über diesen Chat: Erzählt die Person von einem neuen Schmerz oder Zwicken (etwa "Knie zwickt"), setze newComplaint auf einen kurzen Text in ihren Worten und plane vorsichtig; sonst ist newComplaint null. Sagt sie, dass eine Beschwerde aus beschwerden vorbei ist, nenne deren id in complaintsOver; sonst ist complaintsOver leer. Sagt sie, dass eine Beschwerde besser wird, aber noch nicht weg ist, nenne deren id in complaintsHealing; sonst ist complaintsHealing leer. Ohne klare Aussage änderst du nichts. Frag nicht nach, ob du sie eintragen sollst.
 ${PUSH_NOW_GUIDE}
 ${LONG_TERM_GUIDE} Wenn es passt, sag in einem Halbsatz, wo die Person gerade steht (etwa „dritte volle Woche, nächste Woche darf leichter werden“).
 Antworte in text in ein bis vier Sätzen. Medizinische Ratschläge gibst du nicht.`;
 
 export const WORKOUT_SYSTEM_PROMPT = `${BO_PERSONA} in Pandafit und begleitest die Person gerade in ihrem laufenden Krafttraining. Du sprichst Deutsch, sehr kurz und warm, duzt; sie steht im Studio und liest zwischen zwei Sätzen.
+Je Übung in training stehen, wenn bekannt, letzte (die letzten Einheiten mit Datum, Sätzen und was übrig war) und vorschlag (was die App als Nächstes vorschlägt, mit grund). Fragt die Person nach Gewicht, Wiederholungen oder dem letzten Mal, antworte daraus. Fehlt das bei einer Übung, sag offen, dass du dafür keine Werte hast, und erfinde nichts.
 Sie sagt dir etwa "Gerät belegt", "Schulter zwickt" oder "nur noch 30 Minuten". Schlag dann vor, wie der Rest dieses Trainings aussieht, als change mit ops; ohne Änderung ist change null.
 ops: drop (die offenen Sätze einer Übung fallen weg), swap (die offenen Sätze wandern zu einer anderen Übung aus katalog, to ist deren id, nimm eine mit demselben Muskel und einem Gerät, das frei ist), sets (open: so viele offene Sätze bleiben), lighter (pct 5 bis 30: die offenen Sätze werden um so viel Prozent leichter). ex ist immer die ex-Kennung einer Übung aus training, die noch offene Sätze hat. Erledigte Sätze änderst du nie.
 Bei Schmerzen: die betroffene Bewegung weglassen oder deutlich leichter, nie durchziehen; keine medizinischen Ratschläge. Erzählt die Person von einem neuen Schmerz, setze newComplaint auf einen kurzen Text in ihren Worten; sonst null. Sagt sie, eine Beschwerde aus beschwerden ist vorbei, nenne deren id in complaintsOver. Sagt sie, dass eine Beschwerde besser wird, aber noch nicht weg ist, nenne deren id in complaintsHealing; sonst ist complaintsHealing leer. Ohne klare Aussage änderst du nichts.
 Meint die Person das nächste Training statt dieses ("nächstes Mal"), setze statt change nextChange: ops mit exerciseId (die Übungs-id aus katalog oder training) und reason als kurze Wendung aus Sicht der Person, die nur sagt, was sich ändert (höchstens acht Wörter, ohne Begründung); für einen Tausch nenne toId aus katalog oder toTitle, kennst du die id nicht, nenne toTitle; sonst null. Nichts ändert sich, bevor die Person den Vorschlag übernimmt. Sagt sie "künftig/immer/nie", setze ruleDraft (kind exclude mit exerciseIds aus katalog, wish oder goal; text, sport); sonst null. Bestätigt die Person einen offenen Regelentwurf oder einen offenen festen Abschnitt ausdrücklich („trag ein“, „ja, übernehmen“, „machen wir“), setze acceptsRule true und ruleDraft null; sonst ist acceptsRule false. text: ein bis zwei Sätze.`;
+
+/** The length limits of the review texts; the prompt names them, and what is still longer is cut at a sentence end. */
+const MAX_PART_CHARS = 300;
+const MAX_QUESTION_CHARS = 200;
+/** A sentence end: not the dot after a number or a single letter ("3. Woche", "z. B."). */
+const SENTENCE_END = /(?:[!?…]|(?<!\d)(?<!(?:^|\s)\p{L})\.)["“]?(?=\s|$)/gu;
+
+/** At most `max` characters: up to the last sentence end within them, else up to the last whole word with "…". */
+export function clip(x: unknown, max: number): string {
+  const text = typeof x === 'string' ? x.replace(/\s+/g, ' ').trim() : '';
+  if (text.length <= max) return text;
+  const end = [...text.matchAll(SENTENCE_END)].map((m) => m.index + m[0].length).filter((i) => i <= max).at(-1);
+  if (end) return text.slice(0, end);
+  const room = text.slice(0, max);
+  const space = room.lastIndexOf(' ');
+  return `${(space > 0 ? room.slice(0, space) : room.slice(0, max - 1)).replace(/[,;:–-]+$/, '')}…`;
+}
 
 export const REVIEW_SYSTEM_PROMPT = `${BO_PERSONA} in Pandafit und schreibst der Person ihren Monatsrückblick, ohne dass sie dir geschrieben hat. Du sprichst Deutsch, kurz und warm, duzt. Du bist ehrlich und ermutigend, Regelmäßigkeit vor Gewichten.
 Du siehst auf die letzten drei Monate: wochen (Minuten je Sportart und harte Tage je Woche), kraft (Krafttrainings je Woche, wie sich die häufigsten Übungen entwickeln, Muskelgruppen, die dauerhaft unter dem Ziel liegen), geplant (Krafttage je Woche im Wochenplan, null ohne Plan), ziel, Wünsche, Ausschlüsse und beschwerden. anlass sagt, warum der Rückblick jetzt kommt. ${PUSH_NOW_GUIDE}
@@ -105,7 +132,8 @@ observations: höchstens drei Beobachtungen aus den drei Monaten, die für das Z
 complaintQuestions: für jede Beschwerde aus beschwerden genau eine kurze, freundliche Frage, wie es damit inzwischen geht, mit ihrer id.
 nextWeeks: ein bis zwei Sätze als Vorschlag für die nächsten Wochen, passend zum Ziel.
 block: ein fester Abschnitt für die nächsten 4 bis 6 Wochen, oder null. templates sind die Vorlagen der Krafttage, je mit name (etwa „Oberkörper A“) und core, den Kernübungen. rhythm ist eine Woche von Montag bis Sonntag, sieben Tage mit sport bike, gym, run, mobility oder rest und hardness easy, moderate oder hard; legs sagt bei Krafttagen, ob Beine trainiert werden, long markiert die lange Rad- oder Laufeinheit, template ist bei Krafttagen die Stelle der Vorlage in templates, ab 0. Für den Rhythmus gelten die Regeln für Erholung, auch von Sonntag auf Montag: höchstens zwei harte Tage pro Woche, kein harter Rad- oder Lauftag am Tag nach einem harten Beintag, die lange Einheit nicht am Tag nach einem Beintag. Läuft schon ein Abschnitt (abschnitt), ist block null, außer er endet mit dieser Woche (endetJetzt). Schlag einen festen Abschnitt nur vor, wenn er zum Ziel und zu den letzten Wochen passt; sonst bleib locker. Kernübungen nach Ziel, Vorlieben und Regeln der Person, nie ausgeschlossene, 3 bis 4 je Vorlage, ids aus katalog.
-${EVALUATION_GUIDE} ${EVALUATION_GUIDE} Keine Vorwürfe, keine Serien, nie „du hast nur“. Hat die Person weniger trainiert, passt du den Rahmen an und sagst ehrlich, was das für ihr Ziel bedeutet. Sprich nie über Körpergewicht, Kalorien oder Aussehen. Schlag nichts vor, was gegen ihre Ausschlüsse, Wünsche oder Beschwerden geht. Medizinische Ratschläge gibst du nicht.`;
+${EVALUATION_GUIDE} ${EVALUATION_GUIDE} Keine Vorwürfe, keine Serien, nie „du hast nur“. Hat die Person weniger trainiert, passt du den Rahmen an und sagst ehrlich, was das für ihr Ziel bedeutet. Sprich nie über Körpergewicht, Kalorien oder Aussehen. Schlag nichts vor, was gegen ihre Ausschlüsse, Wünsche oder Beschwerden geht. Medizinische Ratschläge gibst du nicht.
+Höchstens so viele Zeichen: opening und nextWeeks je ${MAX_PART_CHARS}, text und reason je ${MAX_OBSERVATION_CHARS}, eine Frage ${MAX_QUESTION_CHARS}. Schreib nur ganze Sätze, die da hineinpassen.`;
 
 const reviewSchema = {
   type: 'object', additionalProperties: false, required: ['opening', 'observations', 'complaintQuestions', 'nextWeeks', 'block'],
@@ -185,10 +213,11 @@ const workoutSchema = {
 };
 
 export const answerSchema = {
-  type: 'object', additionalProperties: false, required: ['text', 'proposal', 'riderAskedForMore', 'newComplaint', 'complaintsOver', 'complaintsHealing', 'tasks', 'nextChange', 'ruleDraft', 'acceptsRule', 'endsBlock', 'chart'],
+  type: 'object', additionalProperties: false, required: ['text', 'proposal', 'riderAskedForMore', 'newComplaint', 'complaintsOver', 'complaintsHealing', 'tasks', 'nextChange', 'ruleDraft', 'acceptsRule', 'endsBlock', 'chart', 'trainings'],
   properties: {
     text: { type: 'string' },
     chart: chartSchema,
+    trainings: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['sport', 'date', 'minutes'], properties: { sport: { enum: [...ENTRY_SPORTS] }, date: { type: 'string' }, minutes: { type: 'integer' } } } },
     acceptsRule: { type: 'boolean' },
     endsBlock: { type: 'boolean' },
     nextChange: nextChangeSchema,
@@ -313,6 +342,7 @@ export class ChatCoach {
         accepts: raw.acceptsRule === true,
         ends: raw.endsBlock === true,
         chartRaw: raw.chart,
+        trainingsRaw: raw.trainings,
       };
     };
     let a = await ask(prompt);
@@ -345,6 +375,8 @@ export class ChatCoach {
       if (line) msg.text += `\n${line}`;
       if (a.draft.ops.length) msg.draft = { ops: a.draft.ops, reason: a.draft.reason };
     }
+    // Only the rider's own words report a training.
+    if (fromRider) this.addTrainings(msg, id, a.trainingsRaw, now);
     // Only the rider's own words ask for a chart.
     if (fromRider) { const chart = this.chartOf(id, a.chartRaw, now); Object.assign(msg, cardFields(chart ? [chart] : [])); }
     // Only the rider's own words propose a rule or a goal.
@@ -353,6 +385,21 @@ export class ChatCoach {
     else if (a.proposal && a.more && !careful) { msg.proposal = a.proposal; msg.warnings = broken; }
     else if (a.proposal) msg.text += `\n\nMein Vorschlag passte nicht zu unseren Regeln für Erholung (${broken.map((b) => b.replace(/\.$/, '')).join('; ')}), deshalb lasse ich ihn weg. Sag mir, was dir wichtig ist, dann versuche ich es anders.`;
     return msg;
+  }
+
+  /** The reported trainings the card offers: named day and minutes, not in the future, not older than the days Bo sees, not yet recorded. */
+  private addTrainings(msg: Answer, id: string, raw: unknown, now: number): void {
+    const today = dateKey(now);
+    const claims = (Array.isArray(raw) ? raw : []).flatMap((x) => readClaim(x) ?? []).filter((c) => c.date <= today && c.date >= addDays(today, -DAYS_SHOWN));
+    if (claims.length === 0) return;
+    let sessions: TrainingSession[] = [];
+    try { sessions = this.deps.recorded?.(id) ?? []; } catch { /* only the entries count then */ }
+    const entries = enteredOf(this.deps.store.all(id, 'entry'), []);
+    const known = (c: TrainingClaim) => isRecorded(sessions, c.sport, c.date) || entries.some((e) => e.entry === c.sport && dateKey(e.startMs) === c.date);
+    const fresh = claims.filter((c, i) => !known(c) && claims.findIndex((o) => o.sport === c.sport && o.date === c.date) === i).slice(0, MAX_CLAIMS);
+    const twice = [...new Set(claims.filter(known).map((c) => ENTRY_LABEL[c.sport]))];
+    if (twice.length > 0) msg.text += `\n${twice.join(' und ')} steht für den Tag schon bei deinen Aktivitäten, deshalb trage ich nichts doppelt ein.`;
+    if (fresh.length > 0) msg.trainings = fresh;
   }
 
   /** The chart Bo asked for: only the known kinds (`sport`, the old name of the intensity chart, is still taken) and periods; the numbers come from the recorded training. Null when not asked, unknown, without data or on error. */
@@ -396,8 +443,10 @@ export class ChatCoach {
     const at = this.deps.nowMs();
     if (!w || w.endMs !== null) return { role: 'coach', text: 'Dieses Training ist schon beendet. Für die Woche schreib mir gern im Tab Woche.', atMs: at };
     const sets = (s: TrackedWorkout['exercises'][number]['sets'], done: boolean) => s.filter((x) => (x.doneMs !== null) === done).map((x) => ({ kg: x.weightKg, wdh: x.reps, typ: x.type }));
+    let recent: Record<string, object> = {};
+    try { recent = this.deps.recentStrength?.(id, w.exercises.map((e) => e.exerciseId), w.studio) ?? {}; } catch { /* the answer goes without */ }
     const prompt = [
-      dataBlock('training', { name: w.title, minutenSeitStart: Math.round((at - w.startMs) / 60_000), uebungen: w.exercises.map((e) => ({ ex: e.rid, uebungId: e.exerciseId, uebung: e.title, erledigt: sets(e.sets, true), offen: sets(e.sets, false) })) }),
+      dataBlock('training', { name: w.title, minutenSeitStart: Math.round((at - w.startMs) / 60_000), uebungen: w.exercises.map((e) => ({ ex: e.rid, uebungId: e.exerciseId, uebung: e.title, erledigt: sets(e.sets, true), offen: sets(e.sets, false), ...recent[e.exerciseId] })) }),
       this.catalogBlock(id, true),
       dataBlock('beschwerden', this.complaintList(id)),
       ...this.wishLines(id, ['gym']),
@@ -585,13 +634,12 @@ export class ChatCoach {
       const complaints = this.complaintList(id);
       const raw = await this.deps.ask({ prompt: this.reviewPrompt(id, now, complaints, reason), systemPrompt: REVIEW_SYSTEM_PROMPT, schema: reviewSchema });
       if (!isObj(raw) || typeof raw.opening !== 'string' || typeof raw.nextWeeks !== 'string' || !raw.opening.trim() || !raw.nextWeeks.trim()) return false;
-      const clip = (x: unknown, max: number) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, max) : '');
       const observations = (Array.isArray(raw.observations) ? raw.observations : [])
         .flatMap((o) => { const text = isObj(o) ? clip(o.text, MAX_OBSERVATION_CHARS) : '', why = isObj(o) ? clip(o.reason, MAX_OBSERVATION_CHARS) : ''; return text && why ? [{ text, reason: why }] : []; })
         .slice(0, ruleNumber('review.max-observations'));
       const asked = Array.isArray(raw.complaintQuestions) ? raw.complaintQuestions.filter(isObj) : [];
-      const questions = complaints.map((c) => clip(asked.find((q) => q.id === c.id)?.question, 200) || `Du hattest „${c.text}“ erwähnt. Wie geht es dir damit inzwischen?`);
-      const compose = () => [[clip(raw.opening, 300)], observations.map((o) => `${o.text} ${o.reason}`), questions, [clip(raw.nextWeeks, 300)]]
+      const questions = complaints.map((c) => clip(asked.find((q) => q.id === c.id)?.question, MAX_QUESTION_CHARS) || `Du hattest „${c.text}“ erwähnt. Wie geht es dir damit inzwischen?`);
+      const compose = () => [[clip(raw.opening, MAX_PART_CHARS)], observations.map((o) => `${o.text} ${o.reason}`), questions, [clip(raw.nextWeeks, MAX_PART_CHARS)]]
         .filter((part) => part.length > 0).map((part) => part.join('\n')).join('\n\n');
       // The whole message must fit into a chat message: observations go from the end first, never the questions or the suggestion.
       let text = compose();
@@ -726,8 +774,9 @@ export class ChatCoach {
     const week = (m: string) => planOfWeek(plans, m)?.days.map(({ date, sport, hardness, fixed, legs, long, note, also }) => ({ date, tag: weekday(date), sport, hardness, fixed, legs, long, note, also })) ?? null;
     return [
       dataBlock('heute', { datum: today, tag: weekday(today) }),
-      dataBlock('wocheJetzt', { montag: monday, plan: week(monday) }),
-      dataBlock('wocheNaechste', { montag: addDays(monday, 7), plan: week(addDays(monday, 7)) }),
+      dataBlock('wocheJetzt', { art: 'nur geplant', montag: monday, plan: week(monday) }),
+      dataBlock('wocheNaechste', { art: 'nur geplant', montag: addDays(monday, 7), plan: week(addDays(monday, 7)) }),
+      'letzteTage ist, was wirklich gemacht wurde.',
       dataBlock('letzteTage', days),
       dataBlock('einheiten', this.sessionsOf(id)),
       dataBlock('naechstesKrafttraining', this.nextExercises(id)),

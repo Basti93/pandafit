@@ -8,6 +8,7 @@ import { BlockCard } from './BlockCard';
 import { DriftCard } from './DriftCard';
 import { PushCard } from './PushCard';
 import { ExperienceCard } from './ExperienceCard';
+import { EntryCard } from './EntryCard';
 import { Week } from './WeekList';
 import { planRows } from './done-days';
 import { useCatalog, usePortRecords } from './hooks';
@@ -30,6 +31,7 @@ export function ProposalCard({ port, now, newId, m }: Env & { m: ChatEntry }) {
   if (m.drift) return <DriftCard port={port} now={now} newId={newId} m={m} />;
   if (m.askPush) return <PushCard port={port} now={now} newId={newId} m={m} />;
   if (m.askExperience) return <ExperienceCard port={port} now={now} newId={newId} m={m} />;
+  if (m.trainings) return <EntryCard port={port} now={now} newId={newId} m={m} />;
   if (!m.proposal) return null;
   const p = m.proposal;
   return (
