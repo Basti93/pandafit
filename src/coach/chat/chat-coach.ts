@@ -59,6 +59,8 @@ type Deps = {
   giveTask?: (profileId: string, task: GivenTask) => void;
   /** The strength facts of the last weeks for the monthly review; null when the gym coach cannot tell them yet. */
   strengthFacts?: (profileId: string) => StrengthFacts | null;
+  /** Per exercise of the open workout: its last sessions and the app's suggestion with the reason (see GymCoach.recentOf). */
+  recentStrength?: (profileId: string, exerciseIds: string[], studio?: string) => Record<string, object>;
   /** The muscle chart of the recorded workouts in a period, counted by code; null without strength workouts in it. */
   muscleChart?: (profileId: string, fromMs: number, toMs: number) => MuscleChart | null;
   /** The intensity chart (Kraft, Ausdauer and hard sessions per week against the goal) of the training in a period, counted by code; null without training in it. */
@@ -93,6 +95,7 @@ ${LONG_TERM_GUIDE} Wenn es passt, sag in einem Halbsatz, wo die Person gerade st
 Antworte in text in ein bis vier Sätzen. Medizinische Ratschläge gibst du nicht.`;
 
 export const WORKOUT_SYSTEM_PROMPT = `${BO_PERSONA} in Pandafit und begleitest die Person gerade in ihrem laufenden Krafttraining. Du sprichst Deutsch, sehr kurz und warm, duzt; sie steht im Studio und liest zwischen zwei Sätzen.
+Je Übung in training stehen, wenn bekannt, letzte (die letzten Einheiten mit Datum, Sätzen und was übrig war) und vorschlag (was die App als Nächstes vorschlägt, mit grund). Fragt die Person nach Gewicht, Wiederholungen oder dem letzten Mal, antworte daraus. Fehlt das bei einer Übung, sag offen, dass du dafür keine Werte hast, und erfinde nichts.
 Sie sagt dir etwa "Gerät belegt", "Schulter zwickt" oder "nur noch 30 Minuten". Schlag dann vor, wie der Rest dieses Trainings aussieht, als change mit ops; ohne Änderung ist change null.
 ops: drop (die offenen Sätze einer Übung fallen weg), swap (die offenen Sätze wandern zu einer anderen Übung aus katalog, to ist deren id, nimm eine mit demselben Muskel und einem Gerät, das frei ist), sets (open: so viele offene Sätze bleiben), lighter (pct 5 bis 30: die offenen Sätze werden um so viel Prozent leichter). ex ist immer die ex-Kennung einer Übung aus training, die noch offene Sätze hat. Erledigte Sätze änderst du nie.
 Bei Schmerzen: die betroffene Bewegung weglassen oder deutlich leichter, nie durchziehen; keine medizinischen Ratschläge. Erzählt die Person von einem neuen Schmerz, setze newComplaint auf einen kurzen Text in ihren Worten; sonst null. Sagt sie, eine Beschwerde aus beschwerden ist vorbei, nenne deren id in complaintsOver. Sagt sie, dass eine Beschwerde besser wird, aber noch nicht weg ist, nenne deren id in complaintsHealing; sonst ist complaintsHealing leer. Ohne klare Aussage änderst du nichts.
@@ -396,8 +399,10 @@ export class ChatCoach {
     const at = this.deps.nowMs();
     if (!w || w.endMs !== null) return { role: 'coach', text: 'Dieses Training ist schon beendet. Für die Woche schreib mir gern im Tab Woche.', atMs: at };
     const sets = (s: TrackedWorkout['exercises'][number]['sets'], done: boolean) => s.filter((x) => (x.doneMs !== null) === done).map((x) => ({ kg: x.weightKg, wdh: x.reps, typ: x.type }));
+    let recent: Record<string, object> = {};
+    try { recent = this.deps.recentStrength?.(id, w.exercises.map((e) => e.exerciseId), w.studio) ?? {}; } catch { /* the answer goes without */ }
     const prompt = [
-      dataBlock('training', { name: w.title, minutenSeitStart: Math.round((at - w.startMs) / 60_000), uebungen: w.exercises.map((e) => ({ ex: e.rid, uebungId: e.exerciseId, uebung: e.title, erledigt: sets(e.sets, true), offen: sets(e.sets, false) })) }),
+      dataBlock('training', { name: w.title, minutenSeitStart: Math.round((at - w.startMs) / 60_000), uebungen: w.exercises.map((e) => ({ ex: e.rid, uebungId: e.exerciseId, uebung: e.title, erledigt: sets(e.sets, true), offen: sets(e.sets, false), ...recent[e.exerciseId] })) }),
       this.catalogBlock(id, true),
       dataBlock('beschwerden', this.complaintList(id)),
       ...this.wishLines(id, ['gym']),

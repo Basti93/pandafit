@@ -122,6 +122,19 @@ describe('in a workout', () => {
     expect(m).toMatchObject({ inWorkout: 'w1', replyTo: 'r1', workoutChange: { workoutId: 'w1', ops: [{ op: 'swap', ex: 'e1', to: 'pf-chest-press-machine' }] } });
     expect(m!.text).toContain('Das geht nicht, weil die Übung nicht mehr da ist.');
   });
+  it('gets the last sessions of each exercise, so Bo can name them', async () => {
+    const s = store([workout(), rider('r1', 'Was hatte ich beim letzten Mal?', NOW - 1000, { inWorkout: 'w1' })]);
+    let prompt = '';
+    const c = new ChatCoach({
+      store: s as never, nowMs: () => NOW, newId: () => `c${++n}`,
+      recentStrength: (_id, ids) => Object.fromEntries(ids.map((i) => [i, { letzte: [{ datum: '2026-10-28', saetze: [{ kg: 57.5, wdh: 8 }] }] }])),
+      ask: (async (p: { prompt: string }) => { prompt = p.prompt; return { text: '57,5 kg.' }; }) as never,
+    });
+    await c.tick('p');
+    expect(prompt).toContain('"datum":"2026-10-28"');
+    expect(prompt).toContain('"kg":57.5');
+    expect(WORKOUT_SYSTEM_PROMPT).toContain('erfinde nichts');
+  });
   it('says in words when no op fits, instead of dropping it silently', async () => {
     const s = store([workout(), rider('r1', 'Bank ist belegt', NOW - 1000, { inWorkout: 'w1' })]);
     await coach(s, async () => ({ text: 'Dann so.', newComplaint: null, complaintsOver: [], change: { ops: [{ op: 'swap', ex: 'e1', to: 'nope' }] } })).tick('p');

@@ -23,7 +23,7 @@ import { FEDB_EXERCISES } from '../../shared/fedb';
 import { onePerSession } from '../../shared/history';
 import { effectivePush, goalOf, storedGoalOf } from '../../shared/personal';
 import { experienceOf, type Experience } from '../../shared/experience';
-import type { LoggedWorkout, TrackedRecord } from '../../shared/records';
+import type { Effort, LoggedWorkout, TrackedRecord } from '../../shared/records';
 import { hevyRecord } from '../tracking/hevy-import';
 import { historyFromLogged, mergeHistory } from '../tracking/merge';
 import { chatThread, latestReview } from '../../shared/chat';
@@ -108,6 +108,12 @@ const isWidowSet = (e: GymExercise, i: number): boolean => isWidowmaker(e) && e.
 const clean = (text: string | undefined, max: number): string | null => {
   const t = (text ?? '').trim();
   return t ? t.slice(0, max) : null;
+};
+
+const LEFT_WORDS: Record<Effort, string> = { none: 'keine Wiederholung', some: '1 bis 2 Wiederholungen', plenty: '3 oder mehr Wiederholungen' };
+export type RecentExercise = {
+  letzte: { datum: string; saetze: { kg: number | null; wdh: number | null }[]; uebrig?: string }[];
+  vorschlag?: { kg: number | null; wdh: number; grund: string };
 };
 
 /**
@@ -388,6 +394,30 @@ export class GymCoach {
       out.push({ exerciseId: e.templateId, title: t?.title ?? e.title, weightKg: s.weightKg, reps: s.reps, why: s.why, reason: s.reason, forWorkoutId: latest.id, atMs: latest.startMs });
     }
     return out.slice(0, 30);
+  }
+  /**
+   * For the chat during a workout: per exercise its last 3 finished sessions and what the progression suggests, with the reason.
+   * An exercise without history is left out.
+   */
+  recentOf(id: string, exerciseIds: string[], studio?: string): Record<string, RecentExercise> {
+    const now = this.deps.nowMs();
+    const real = this.history(id).filter((w) => w.startMs <= now && hasSetDetails(w)).sort((a, b) => a.startMs - b.startMs);
+    const links = this.links(id);
+    const plan = { studio: studio ?? this.studio(id), overrides: this.loadSteps(id), renames: this.studios(id).renames, bars: this.bars(id), experience: this.experience(id, real, now) };
+    const out: Record<string, RecentExercise> = {};
+    for (const exerciseId of exerciseIds) {
+      const templateId = links.get(exerciseId) ?? exerciseId;
+      const sessions = real.flatMap((w) => {
+        const mine = w.exercises.filter((e) => e.templateId === templateId);
+        const saetze = mine.flatMap((e) => e.workSets).filter((x) => x.type !== 'warmup').map((x) => ({ kg: x.weightKg, wdh: x.reps }));
+        const effort = [...mine].reverse().find((e) => e.effort)?.effort;
+        return saetze.length > 0 ? [{ datum: dateKey(w.startMs), saetze, ...(effort ? { uebrig: LEFT_WORDS[effort] } : {}) }] : [];
+      }).slice(-3);
+      if (sessions.length === 0) continue;
+      const s = suggestNext(templateId, real, now, this.listed.get(id)?.get(templateId), plan);
+      out[exerciseId] = { letzte: sessions, ...(s.why !== 'none' && s.reason ? { vorschlag: { kg: s.weightKg, wdh: s.reps, grund: s.reason } } : {}) };
+    }
+    return out;
   }
   /** The strength facts for the monthly review, from the stored workouts. Null before the first template list, like `nextSteps`. */
   reviewFacts(id: string): StrengthFacts | null {

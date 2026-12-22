@@ -247,6 +247,7 @@ export const createCoachRuntime = (opts: RuntimeOptions): CoachRuntime => {
     sessions: (id) => sessionsOf(id),
     giveTask: (id, t) => giveTask(id, 'chat', t),
     strengthFacts: (id) => gym.reviewFacts(id),
+    recentStrength: (id, ids, studio) => gym.recentOf(id, ids, studio),
     muscleChart: (id, fromMs, toMs) => gym.muscleChart(id, fromMs, toMs),
     intensityChart: intensityChartOf,
   });
