@@ -39,6 +39,13 @@ export function markName(m: SetMark): string {
 const openWork = (e: TrackedExercise) => workOf(e).filter(isOpen).length;
 const sets = (n: number) => (n === 1 ? '1 Satz' : `${n} Sätze`);
 
+/** What is still open of one exercise in a superset: "noch 2 Sätze", "geschafft". */
+export function openLabel(e: TrackedExercise): string {
+  if (isDoneExercise(e)) return 'geschafft';
+  const open = openWork(e);
+  return open > 0 ? `noch ${sets(open)}` : 'noch offen';
+}
+
 /**
  * The quiet list under the focus card: the exercises after the focus one that still have open sets, then the open ones before it.
  * A superset is one row ("A und B", "Im Wechsel, je 3 Sätze"); the focus exercise's own superset is not listed.
@@ -114,6 +121,28 @@ export function makeCurrent(w: TrackedWorkout, rid: string, currentRid: string |
   const to = at(currentRid);
   if (from < 0 || to < 0 || from === to) return w;
   return moveExerciseTo(w, rid, from < to ? to - 1 : to);
+}
+
+const started = (b: TrackedExercise[]): boolean => b.some((e) => e.sets.some((s) => !isOpen(s))) && b.some((e) => e.sets.some(isOpen));
+
+/**
+ * "Als Nächstes machen": the block of the exercise comes next. While an exercise with done sets is still open (the focus one, else
+ * the current one), it stays the current one and the chosen block lands directly behind it; else the chosen block becomes current.
+ * Nothing to do (already next, the focus block itself, no open set): the workout as it is.
+ */
+export function makeNext(w: TrackedWorkout, rid: string, focusRid: string | null, currentRid: string | null): TrackedWorkout {
+  const blocks = exerciseBlocks(w);
+  const of = (r: string | null) => blocks.find((b) => b.some((e) => e.rid === r));
+  const target = of(rid);
+  if (!target || !target.some((e) => e.sets.some(isOpen)) || target === of(focusRid)) return w;
+  const running = [of(focusRid), of(currentRid)].find((b) => b && started(b));
+  if (!running || running === target) return running ? w : makeCurrent(w, rid, currentRid);
+  // The running block goes first among the open ones (the focus may have been trained ahead), then the chosen one behind it.
+  const front = makeCurrent(w, running[0]!.rid, currentRid);
+  const after = exerciseBlocks(front);
+  const from = after.findIndex((b) => b.some((e) => e.rid === rid));
+  const anchor = after.findIndex((b) => b.some((e) => e.rid === running[0]!.rid));
+  return moveExerciseTo(front, rid, from < anchor ? anchor : anchor + 1);
 }
 
 /** One set of an expanded exercise as a line to read: "Satz 1: 40 kg × 10, geschafft". */

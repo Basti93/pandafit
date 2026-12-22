@@ -355,6 +355,44 @@ export function swapExercise(w: TrackedWorkout, ex: string, e: Exercise, history
   return { ...w, exercises: tidyGroups(exercises) };
 }
 
+/**
+ * Takes back a removal or a swap of one exercise: `before` is the workout right before it, `rid` the exercise, `freshRid` what a swap
+ * put in its place. Only that exercise comes back, at its place and in its superset; everything else stays as it is now. Nothing
+ * logged is lost or doubled: sets of the done copy a swap split off are the current ones, and done sets of the new exercise stay.
+ */
+export function restoreExercise(w: TrackedWorkout, before: TrackedWorkout, rid: string, freshRid: string | null = null): TrackedWorkout {
+  const at = before.exercises.findIndex((e) => e.rid === rid);
+  if (at < 0) return w;
+  const old = before.exercises[at]!;
+  const copy = w.exercises.find((e) => e.rid === rid);
+  const fresh = w.exercises.find((e) => e.rid === freshRid);
+  // Nothing to take back: the exercise is there and nothing replaced it.
+  if (copy && !fresh) return w;
+  const sets = old.sets.map((s) => copy?.sets.find((x) => x.rid === s.rid) ?? s);
+  const added = copy?.sets.filter((s) => !old.sets.some((x) => x.rid === s.rid)) ?? [];
+  const restored: TrackedExercise = { ...old, notes: copy?.notes ?? old.notes, sets: [...sets, ...added] };
+  const kept = fresh?.sets.filter(isDone) ?? [];
+  const others = w.exercises.filter((e) => e.rid !== rid && e.rid !== freshRid);
+  // The superset comes back: a partner the removal left alone takes the group again.
+  let group = old.supersetId;
+  if (group !== null) {
+    const mates = new Set(before.exercises.filter((e) => e.rid !== rid && e.supersetId === old.supersetId).map((e) => e.rid));
+    const here = others.filter((e) => mates.has(e.rid));
+    const taken = others.some((e) => !mates.has(e.rid) && e.supersetId === old.supersetId);
+    group = here.find((e) => e.supersetId !== null)?.supersetId ?? (taken ? Math.max(...others.map((e) => e.supersetId ?? -1)) + 1 : group);
+    restored.supersetId = group;
+    for (const [i, e] of others.entries()) if (mates.has(e.rid) && e.supersetId === null) others[i] = { ...e, supersetId: group };
+  }
+  // Behind the nearest exercise that stood before it and is still there.
+  let place = 0;
+  for (let k = at - 1; k >= 0; k--) {
+    const i = others.findIndex((e) => e.rid === before.exercises[k]!.rid);
+    if (i >= 0) { place = i + 1; break; }
+  }
+  others.splice(place, 0, restored, ...(fresh && kept.length ? [{ ...fresh, supersetId: null, sets: kept }] : []));
+  return { ...w, exercises: tidyGroups(others) };
+}
+
 export const restRemainingS = (w: TrackedWorkout, nowMs: number): number =>
   w.rest ? Math.max(0, Math.ceil((w.rest.startMs + w.rest.durationS * 1000 - nowMs) / 1000)) : 0;
 
