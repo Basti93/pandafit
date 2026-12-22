@@ -85,6 +85,8 @@ export type PromptInput = {
   goal?: Omit<GoalBody, 'atMs'>; excluded?: ReadonlySet<string>; wishes?: readonly string[];
   /** The time the person has for this session, if they said. */
   budgetMinutes?: number;
+  /** How long the person's strength workouts usually take, when no time is set. An orientation, no limit. */
+  usualMinutes?: number;
   /** No leg exercises today (open leg complaint or today's advice). */
   avoidLegs?: boolean;
   /** Confirmed swaps for the next workout (catalog titles): plan `nimm` instead of `statt`. */
@@ -193,6 +195,8 @@ export function buildGymPrompt(i: PromptInput): string {
     i.experience ? experienceLine(i.experience) : null,
     wishLine(i.wishes ?? []),
     i.budgetMinutes !== undefined ? `Zeit: höchstens ${i.budgetMinutes} Min einschließlich Aufwärmen und Pausen.` : null,
+    i.budgetMinutes === undefined && i.usualMinutes !== undefined
+      ? `Übliche Länge: Die Krafttrainings der Person dauern meist etwa ${i.usualMinutes} Min. Das ist eine Orientierung und keine Grenze: Plane ungefähr in diesem Rahmen; ein harter Tag oder ein laufender Abschnitt darf länger sein.` : null,
     i.avoidLegs ? 'Keine Beinübungen in dieser Einheit.' : null,
     i.rejection ? 'Dein letzter Vorschlag wurde abgelehnt, der Grund steht im Block ablehnung-nur-daten. Korrigiere ihn.' : null,
     i.mobility ? 'Beweglichkeit (Dehnen) bietet die App selbst an, der Block beweglichkeit-nur-daten zeigt sie. Plane sie nicht und verspreche dazu weder Erholung noch Verletzungsschutz.' : null,

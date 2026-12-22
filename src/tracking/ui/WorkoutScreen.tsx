@@ -21,7 +21,7 @@ import { finishedWorkouts, useCatalog, useExcluded, usePortRecords, type Workout
 import { SyncNote } from './SyncNote';
 import { StudioSheet } from './StudioSheet';
 import { BoBubble, MainCard, PillButton, Row, RowList, Sheet } from './kit';
-import { planGymLine } from './plan-text';
+import { planGymLine, planMinutes } from './plan-text';
 import { WorkoutSummary, pendingSummary, setPendingSummary } from './WorkoutSummary';
 import { defaultStudio, knownStudios, resolveStudio, studioStateOf } from '../../shared/studio';
 import { hideStudio, rememberStudio, removeStudio, renameStudio } from '../studios';
@@ -30,6 +30,7 @@ import type { GymOutlook as Outlook } from '../../shared/gym-outlook';
 import { clearDraft, deviceStorage, draftDropped, planKeyOf, readDraft, startFromDraft, writeDraft, type DraftStorage } from '../plan-draft';
 import { PlanSheet } from './PlanSheet';
 import { HabitCard } from './HabitCard';
+import { LengthQuestion } from './LengthQuestion';
 
 import { prepareStart } from './workout/prepareStart';
 import { ActiveWorkout } from './workout/ActiveWorkout';
@@ -235,11 +236,12 @@ export function WorkoutScreen({ port, plan = null, planMeta = null, account = 'l
           {plan ? (
             <MainCard kicker="Nächstes Training" title={plan.name} text={planGymLine(draft ?? plan, catalog, excluded)}
               primary={{ label: 'Training starten', onClick: () => void startNext(plan) }} secondary={{ label: 'Ansehen', onClick: () => void lookAt(plan) }}
-              more={(draft || dropped) && (
-                draft
+              more={<>
+                {draft
                   ? <div className="tk-links"><span className="muted">Du hast den Plan angepasst.</span><button type="button" className="link" onClick={dropDraft}>Zurücksetzen</button></div>
-                  : <p className="muted">Deine Anpassungen passen nicht mehr zum aktuellen Plan oder Studio. Darum gilt wieder der Plan von Bo.</p>
-              )} />
+                  : dropped && <p className="muted">Deine Anpassungen passen nicht mehr zum aktuellen Plan oder Studio. Darum gilt wieder der Plan von Bo.</p>}
+                <LengthQuestion port={port} planKey={planKey!} minutes={planMinutes(draft ?? plan, catalog, excluded)} adjusted={draft !== null} account={account} storage={storage} now={now} />
+              </>} />
           ) : (
             <MainCard kicker="Freies Training" title="Kraft" text="Bo hat gerade kein Training für dich geplant. Du kannst frei trainieren oder eine Routine starten."
               primary={{ label: 'Leeres Training starten', onClick: () => void begin(startEmpty(now(), newId())) }} />

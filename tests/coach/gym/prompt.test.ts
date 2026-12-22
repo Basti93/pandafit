@@ -103,3 +103,15 @@ describe('Gym-Prompt und Erfahrung', () => {
     expect(buildGymPrompt(base)).toMatch(/"gruppe":"Brust"[^\]]*?"wiederholungen":\{"min":6,"max":12\}/);
   });
 });
+
+describe('Gym-Prompt und übliche Länge', () => {
+  it('nennt sie ohne eingestellte Zeit als Orientierung, nicht als Grenze', () => {
+    const p = buildGymPrompt({ ...base, usualMinutes: 55 });
+    expect(p).toContain('meist etwa 55 Min');
+    expect(p).toContain('keine Grenze');
+  });
+  it('lässt sie mit eingestellter Zeit oder ohne Wert weg', () => {
+    expect(buildGymPrompt({ ...base, usualMinutes: 55, budgetMinutes: 30 })).not.toContain('Übliche Länge');
+    expect(buildGymPrompt(base)).not.toContain('Übliche Länge');
+  });
+});
