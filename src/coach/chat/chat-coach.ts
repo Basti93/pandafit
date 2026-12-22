@@ -108,6 +108,23 @@ ops: drop (die offenen Sätze einer Übung fallen weg), swap (die offenen Sätze
 Bei Schmerzen: die betroffene Bewegung weglassen oder deutlich leichter, nie durchziehen; keine medizinischen Ratschläge. Erzählt die Person von einem neuen Schmerz, setze newComplaint auf einen kurzen Text in ihren Worten; sonst null. Sagt sie, eine Beschwerde aus beschwerden ist vorbei, nenne deren id in complaintsOver. Sagt sie, dass eine Beschwerde besser wird, aber noch nicht weg ist, nenne deren id in complaintsHealing; sonst ist complaintsHealing leer. Ohne klare Aussage änderst du nichts.
 Meint die Person das nächste Training statt dieses ("nächstes Mal"), setze statt change nextChange: ops mit exerciseId (die Übungs-id aus katalog oder training) und reason als kurze Wendung aus Sicht der Person, die nur sagt, was sich ändert (höchstens acht Wörter, ohne Begründung); für einen Tausch nenne toId aus katalog oder toTitle, kennst du die id nicht, nenne toTitle; sonst null. Nichts ändert sich, bevor die Person den Vorschlag übernimmt. Sagt sie "künftig/immer/nie", setze ruleDraft (kind exclude mit exerciseIds aus katalog, wish oder goal; text, sport); sonst null. Bestätigt die Person einen offenen Regelentwurf oder einen offenen festen Abschnitt ausdrücklich („trag ein“, „ja, übernehmen“, „machen wir“), setze acceptsRule true und ruleDraft null; sonst ist acceptsRule false. text: ein bis zwei Sätze.`;
 
+/** The length limits of the review texts; the prompt names them, and what is still longer is cut at a sentence end. */
+const MAX_PART_CHARS = 300;
+const MAX_QUESTION_CHARS = 200;
+/** A sentence end: not the dot after a number or a single letter ("3. Woche", "z. B."). */
+const SENTENCE_END = /(?:[!?…]|(?<!\d)(?<!(?:^|\s)\p{L})\.)["“]?(?=\s|$)/gu;
+
+/** At most `max` characters: up to the last sentence end within them, else up to the last whole word with "…". */
+export function clip(x: unknown, max: number): string {
+  const text = typeof x === 'string' ? x.replace(/\s+/g, ' ').trim() : '';
+  if (text.length <= max) return text;
+  const end = [...text.matchAll(SENTENCE_END)].map((m) => m.index + m[0].length).filter((i) => i <= max).at(-1);
+  if (end) return text.slice(0, end);
+  const room = text.slice(0, max);
+  const space = room.lastIndexOf(' ');
+  return `${(space > 0 ? room.slice(0, space) : room.slice(0, max - 1)).replace(/[,;:–-]+$/, '')}…`;
+}
+
 export const REVIEW_SYSTEM_PROMPT = `${BO_PERSONA} in Pandafit und schreibst der Person ihren Monatsrückblick, ohne dass sie dir geschrieben hat. Du sprichst Deutsch, kurz und warm, duzt. Du bist ehrlich und ermutigend, Regelmäßigkeit vor Gewichten.
 Du siehst auf die letzten drei Monate: wochen (Minuten je Sportart und harte Tage je Woche), kraft (Krafttrainings je Woche, wie sich die häufigsten Übungen entwickeln, Muskelgruppen, die dauerhaft unter dem Ziel liegen), geplant (Krafttage je Woche im Wochenplan, null ohne Plan), ziel, Wünsche, Ausschlüsse und beschwerden. anlass sagt, warum der Rückblick jetzt kommt. ${PUSH_NOW_GUIDE}
 opening: ein ehrlicher, ermutigender Satz zu diesem Monat.
@@ -115,7 +132,8 @@ observations: höchstens drei Beobachtungen aus den drei Monaten, die für das Z
 complaintQuestions: für jede Beschwerde aus beschwerden genau eine kurze, freundliche Frage, wie es damit inzwischen geht, mit ihrer id.
 nextWeeks: ein bis zwei Sätze als Vorschlag für die nächsten Wochen, passend zum Ziel.
 block: ein fester Abschnitt für die nächsten 4 bis 6 Wochen, oder null. templates sind die Vorlagen der Krafttage, je mit name (etwa „Oberkörper A“) und core, den Kernübungen. rhythm ist eine Woche von Montag bis Sonntag, sieben Tage mit sport bike, gym, run, mobility oder rest und hardness easy, moderate oder hard; legs sagt bei Krafttagen, ob Beine trainiert werden, long markiert die lange Rad- oder Laufeinheit, template ist bei Krafttagen die Stelle der Vorlage in templates, ab 0. Für den Rhythmus gelten die Regeln für Erholung, auch von Sonntag auf Montag: höchstens zwei harte Tage pro Woche, kein harter Rad- oder Lauftag am Tag nach einem harten Beintag, die lange Einheit nicht am Tag nach einem Beintag. Läuft schon ein Abschnitt (abschnitt), ist block null, außer er endet mit dieser Woche (endetJetzt). Schlag einen festen Abschnitt nur vor, wenn er zum Ziel und zu den letzten Wochen passt; sonst bleib locker. Kernübungen nach Ziel, Vorlieben und Regeln der Person, nie ausgeschlossene, 3 bis 4 je Vorlage, ids aus katalog.
-${EVALUATION_GUIDE} ${EVALUATION_GUIDE} Keine Vorwürfe, keine Serien, nie „du hast nur“. Hat die Person weniger trainiert, passt du den Rahmen an und sagst ehrlich, was das für ihr Ziel bedeutet. Sprich nie über Körpergewicht, Kalorien oder Aussehen. Schlag nichts vor, was gegen ihre Ausschlüsse, Wünsche oder Beschwerden geht. Medizinische Ratschläge gibst du nicht.`;
+${EVALUATION_GUIDE} ${EVALUATION_GUIDE} Keine Vorwürfe, keine Serien, nie „du hast nur“. Hat die Person weniger trainiert, passt du den Rahmen an und sagst ehrlich, was das für ihr Ziel bedeutet. Sprich nie über Körpergewicht, Kalorien oder Aussehen. Schlag nichts vor, was gegen ihre Ausschlüsse, Wünsche oder Beschwerden geht. Medizinische Ratschläge gibst du nicht.
+Höchstens so viele Zeichen: opening und nextWeeks je ${MAX_PART_CHARS}, text und reason je ${MAX_OBSERVATION_CHARS}, eine Frage ${MAX_QUESTION_CHARS}. Schreib nur ganze Sätze, die da hineinpassen.`;
 
 const reviewSchema = {
   type: 'object', additionalProperties: false, required: ['opening', 'observations', 'complaintQuestions', 'nextWeeks', 'block'],
@@ -616,13 +634,12 @@ export class ChatCoach {
       const complaints = this.complaintList(id);
       const raw = await this.deps.ask({ prompt: this.reviewPrompt(id, now, complaints, reason), systemPrompt: REVIEW_SYSTEM_PROMPT, schema: reviewSchema });
       if (!isObj(raw) || typeof raw.opening !== 'string' || typeof raw.nextWeeks !== 'string' || !raw.opening.trim() || !raw.nextWeeks.trim()) return false;
-      const clip = (x: unknown, max: number) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, max) : '');
       const observations = (Array.isArray(raw.observations) ? raw.observations : [])
         .flatMap((o) => { const text = isObj(o) ? clip(o.text, MAX_OBSERVATION_CHARS) : '', why = isObj(o) ? clip(o.reason, MAX_OBSERVATION_CHARS) : ''; return text && why ? [{ text, reason: why }] : []; })
         .slice(0, ruleNumber('review.max-observations'));
       const asked = Array.isArray(raw.complaintQuestions) ? raw.complaintQuestions.filter(isObj) : [];
-      const questions = complaints.map((c) => clip(asked.find((q) => q.id === c.id)?.question, 200) || `Du hattest „${c.text}“ erwähnt. Wie geht es dir damit inzwischen?`);
-      const compose = () => [[clip(raw.opening, 300)], observations.map((o) => `${o.text} ${o.reason}`), questions, [clip(raw.nextWeeks, 300)]]
+      const questions = complaints.map((c) => clip(asked.find((q) => q.id === c.id)?.question, MAX_QUESTION_CHARS) || `Du hattest „${c.text}“ erwähnt. Wie geht es dir damit inzwischen?`);
+      const compose = () => [[clip(raw.opening, MAX_PART_CHARS)], observations.map((o) => `${o.text} ${o.reason}`), questions, [clip(raw.nextWeeks, MAX_PART_CHARS)]]
         .filter((part) => part.length > 0).map((part) => part.join('\n')).join('\n\n');
       // The whole message must fit into a chat message: observations go from the end first, never the questions or the suggestion.
       let text = compose();

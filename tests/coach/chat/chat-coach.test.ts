@@ -1,4 +1,4 @@
-import { CHAT_SYSTEM_PROMPT, WORKOUT_SYSTEM_PROMPT, ChatCoach, answerSchema } from '../../../src/coach/chat/chat-coach';
+import { CHAT_SYSTEM_PROMPT, REVIEW_SYSTEM_PROMPT, WORKOUT_SYSTEM_PROMPT, ChatCoach, answerSchema, clip } from '../../../src/coach/chat/chat-coach';
 import { ClaudeError } from '../../../src/coach/claude-client';
 import { chatThread } from '../../../src/shared/chat';
 import type { RecordKind, TrackedRecord } from '../../../src/shared/records';
@@ -720,4 +720,11 @@ test('the prompts of the chat and of the week conversation tell planned from don
     expect(p).toContain('letzteTage ist, was wirklich gemacht wurde.');
   }
   expect(CHAT_SYSTEM_PROMPT).toContain('nenne ausschließlich Gemachtes');
+});
+
+test('a review text that is too long is cut at a sentence end, else at a word', () => {
+  expect(clip('Du warst dran. Nächste Woche bist du in der zweiten Runde.', 30)).toBe('Du warst dran.');
+  expect(clip('Ab der 3. Woche wird es z. B. etwas schwerer für dich.', 40)).toBe('Ab der 3. Woche wird es z. B. etwas…');
+  expect(clip('Kurz und gut.', 30)).toBe('Kurz und gut.');
+  expect(REVIEW_SYSTEM_PROMPT).toContain('opening und nextWeeks je 300');
 });
