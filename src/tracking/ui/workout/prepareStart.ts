@@ -7,7 +7,7 @@ import { frameOf } from '../../../shared/frame';
 import { HARDNESS_LABEL, hasSport, planFor, SPORT_LABEL } from '../../../shared/week-plan';
 import type { TrackedRecord } from '../../../shared/records';
 import type { TrackingPort } from '../../ports';
-import { startFromPlan, type TrackedWorkout } from '../../session';
+import { startFromPlan, type StartPlan, type TrackedWorkout } from '../../session';
 import { liveTaken, takenChanges } from '../../../shared/changes';
 import { loadStepOverrides } from '../../../shared/loads';
 import { NO_BARS, readBars } from '../../../shared/bars';
@@ -32,7 +32,7 @@ export function planLine(e: GymWorkout['exercises'][number]): string {
  * workout is finished (a thrown-away one leaves them taken). A listing workout stops a change from applying twice.
  * The notice (ops that no longer fit, the second session of today) is for the rider's screen only; it is not workout data.
  */
-export async function prepareStart(port: TrackingPort, g: GymWorkout, ctx: { now: () => number; newId: () => string; catalog: Exercise[]; studio?: string; studios: StudioState }): Promise<{ workout: TrackedWorkout; notice: string | null; /** Only the line about today's second session: what a start from a draft says (the skipped lines are about the plan). */ also: string | null }> {
+export async function prepareStart(port: TrackingPort, g: StartPlan, ctx: { now: () => number; newId: () => string; catalog: Exercise[]; studio?: string; studios: StudioState }): Promise<{ workout: TrackedWorkout; notice: string | null; /** Only the line about today's second session: what a start from a draft says (the skipped lines are about the plan). */ also: string | null }> {
   const { now, newId, catalog, studio, studios } = ctx;
   let changeRecs: TrackedRecord[] = [], records: TrackedRecord[] = [], overrides = loadStepOverrides([], studios.renames), bars = NO_BARS, excludedNow: ReadonlySet<string> = new Set();
   try { excludedNow = excludedIds(await port.list('rule'), catalog); } catch { /* start without them */ }

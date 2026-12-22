@@ -1,5 +1,5 @@
 /** The one list of record kinds. Every screen, store and route derives from it. */
-export const RECORD_KINDS = ['workout', 'routine', 'exercise', 'mobility', 'complaint', 'plan', 'mealplan', 'together', 'run', 'stats', 'chat', 'weekplan', 'coachprefs', 'loadstep', 'bar', 'studio', 'change', 'goal', 'rule', 'block', 'frame', 'task', 'contact', 'bike', 'ride', 'health', 'activities', 'daytext', 'entry'] as const;
+export const RECORD_KINDS = ['workout', 'routine', 'exercise', 'mobility', 'complaint', 'plan', 'mealplan', 'together', 'run', 'stats', 'chat', 'weekplan', 'coachprefs', 'loadstep', 'bar', 'studio', 'change', 'goal', 'rule', 'block', 'frame', 'task', 'contact', 'bike', 'ride', 'health', 'activities', 'daytext', 'entry', 'habit'] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 /** Stored with sync cursors: a version that did not know a kind skipped its records, so a changed list fetches everything again. */
 export const RECORD_KINDS_SIGNATURE = [...RECORD_KINDS].sort().join(',');
@@ -14,7 +14,12 @@ export type LoggedExercise = { exerciseId: string; title: string; supersetId: nu
  * (`pos`: where each stood), `after`: the rows the change produced. Undo needs both. Old records have none.
  */
 export type WorkoutChangeEntry = { id: string; atMs: number; prior: LoggedExercise[]; pos: number[]; after: LoggedExercise[]; /** The rid of the row before the first touched row, null at the start. Old entries have none and use `pos`. */ anchor?: string | null };
-export type LoggedWorkout = { id: string; title: string; startMs: number; endMs: number | null; source: 'pandafit' | 'hevy'; exercises: LoggedExercise[]; /** Where it was done (trimmed, at most 40 characters). Old records have none, see shared/studio. */ studio?: string; /** Set on a kept copy (see tracking/kept-copy): the record this version of the session came from. */ keptCopyOf?: string; /** The `updatedMs` of the last version the writing device knew the server had. See tracking/kept-copy. */ baseMs?: number; /** The versions before `baseMs` on this record's line, at most 20. */ ancestors?: number[]; /** Coach changes taken in this workout, see WorkoutChangeEntry. */ changes?: WorkoutChangeEntry[] };
+export type LoggedWorkout = { id: string; title: string; startMs: number; endMs: number | null; source: 'pandafit' | 'hevy'; exercises: LoggedExercise[]; /** Where it was done (trimmed, at most 40 characters). Old records have none, see shared/studio. */ studio?: string; /** Set on a kept copy (see tracking/kept-copy): the record this version of the session came from. */ keptCopyOf?: string; /** The `updatedMs` of the last version the writing device knew the server had. See tracking/kept-copy. */ baseMs?: number; /** The versions before `baseMs` on this record's line, at most 20. */ ancestors?: number[]; /** Coach changes taken in this workout, see WorkoutChangeEntry. */ changes?: WorkoutChangeEntry[];
+  /** What the start was made from (Bo's plan, a routine or nothing) and the exercise ids it contained. Old workouts have none. */
+  start?: WorkoutStart;
+  /** Exercise ids the person removed by hand, and the ones they swapped by hand (see shared/gym/habits). Coach changes are not in here. */
+  removed?: string[]; swaps?: { from: string; to: string }[] };
+export type WorkoutStart = { from: 'plan' | 'routine' | 'empty'; routineId?: string; ids: string[] };
 
 const CHANGE_RANK: Record<string, number> = { proposed: 0, taken: 1, declined: 1, undone: 2, used: 3 };
 const RULE_RANK: Record<string, number> = { proposed: 0, active: 1, paused: 1, declined: 2 };
