@@ -32,6 +32,8 @@ export function useFrame(port: TrackingPort, nowMs: number) {
     setMinutes: (minutes: number | null) => save({ minutes }),
     /** Today only; null takes the value back. */
     setToday: (minutes: number | null) => save({ today: minutes === null ? undefined : { date, minutes } }),
+    /** A time for one given date, e.g. the day the next training is planned for. It replaces the frame's one dated value. */
+    setDay: (day: string, minutes: number) => save({ today: { date: day, minutes } }),
   };
 }
 
