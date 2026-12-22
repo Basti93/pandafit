@@ -126,8 +126,7 @@ export function ladderFor(templateId: string, ex: ExerciseInfo | undefined, work
  * The rep range is the exercise's own, the weight steps are the ones reachable in the planned studio. Only sessions
  * of that studio count. "0 left" is no reason on its own to hold or lower the weight: the numbers decide.
  * `preSets` is today's hard sets for the same muscle before the exercise. Only sessions with a similar pre-fatigue are compared;
- * with none of those, or only
- * ones older than a long break, the newest session is kept, lowered by a share when today comes more tired than it did, never raised.
+ * with none of those, or only ones older than a long break, the newest session is kept, lowered by a share when today comes more tired than it did, never raised.
  */
 export function suggestNext(templateId: string, workouts: StrengthWorkout[], nowMs: number, ex?: ExerciseInfo, plan?: Plan, preSets = 0): Suggestion {
   const all = templateId ? sessionsOf(templateId, workouts, nowMs, plan) : [];
