@@ -298,8 +298,7 @@ test('a double tap on remove never removes the next row', async () => {
   await waitFor(() => expect(bodyOf(map, 'workout:open1').exercises[0].sets).toHaveLength(1));
   fireEvent.click(within(screen.getByRole('dialog', { name: 'Bankdrücken' })).getByRole('button', { name: /^(Schließen|‹ Zurück)$/ }));
   fireEvent.click(await screen.findByRole('button', { name: 'Menü Bankdrücken' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Entfernen' }));
-  const ex = await screen.findByRole('button', { name: 'Ja' });
+  const ex = await screen.findByRole('button', { name: 'Entfernen' }); // nothing done in it: no question, "Rückgängig" instead
   fireEvent.click(ex); fireEvent.click(ex);
   await waitFor(() => expect(bodyOf(map, 'workout:open1').exercises.map((e) => e.title)).toEqual(['Kniebeuge']));
 });
@@ -714,7 +713,7 @@ test('two exercises can be joined to a superset and taken apart again from the m
     expect(g[0]).not.toBeNull();
     expect(g[0]).toBe(g[1]);
   });
-  expect(await screen.findByText('Im Wechsel mit Kniebeuge.')).toBeTruthy();
+  expect(await screen.findByRole('group', { name: 'Übungen im Supersatz' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Menü Bankdrücken' }));
   expect(screen.queryByRole('button', { name: /^Supersatz mit/ })).toBeNull(); // no partner left
   fireEvent.click(screen.getByRole('button', { name: 'Bankdrücken aus dem Superset lösen' }));

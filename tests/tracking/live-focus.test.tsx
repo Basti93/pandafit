@@ -28,7 +28,7 @@ describe('the focus card', () => {
     fireEvent.click(within(focus).getByRole('button', { name: 'Satz geschafft' }));
     await waitFor(() => expect(bodyOf(map, 'workout:open1').exercises[0].sets[0].doneMs).not.toBeNull());
     expect(within(screen.getByRole('region', { name: 'Bankdrücken' })).getByText('Nächster Satz · 2 von 2')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Rudern/ }).closest('.card.soft')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Rudern/ }).closest('.card.soft')).toBeTruthy();
     // the second set starts fresh: empty, with the set before as its placeholder
     const w2 = focusOf('Bankdrücken').getByLabelText('Gewicht Satz 2') as HTMLInputElement;
     expect(w2.value).toBe('');
@@ -92,8 +92,10 @@ describe('the focus card', () => {
     const { port, map } = fakePort([rec(w)]);
     render(<WorkoutScreen port={port} {...ids} />);
     await resume();
-    expect(focusOf('Bankdrücken').getByText('Im Wechsel mit Rudern.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Rudern/ })).toBeNull(); // the partner is not a row under Danach
+    const supers = within(focusOf('Bankdrücken').getByRole('group', { name: 'Übungen im Supersatz' }));
+    expect(supers.getByRole('button', { name: /^Bankdrücken noch 2 Sätze$/, pressed: true })).toBeTruthy();
+    expect(supers.getByRole('button', { name: /^Rudern noch 2 Sätze$/, pressed: false })).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Danach' })).toBeNull(); // the partner is not a row under Danach
     doneNow(); // A1
     await waitFor(() => expect(sets(map, 0)[0]!.doneMs).toBe(100_000));
     expect(sets(map, 1)[0]!.doneMs).toBeNull();
@@ -155,7 +157,7 @@ describe('the focus card', () => {
     const { port, map } = fakePort([rec(w)]);
     render(<WorkoutScreen port={port} {...ids} />);
     await resume();
-    fireEvent.click(screen.getByRole('button', { name: /Rudern/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Rudern/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Jetzt diese Übung machen' }));
     expect(focusOf('Rudern').getByText('Nächster Satz · 2 von 2')).toBeTruthy();
     doneNow();
@@ -292,18 +294,18 @@ describe('the focus card', () => {
     const { port, map } = fakePort([rec(open2())]);
     render(<WorkoutScreen port={port} {...ids} />);
     await resume();
-    const row = screen.getByRole('button', { name: /Rudern/ });
+    const row = screen.getByRole('button', { name: /^Rudern/ });
     expect(row.textContent).toContain('3 Sätze');
     expect(row.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(row);
-    expect(screen.getByRole('button', { name: /Rudern/ }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: /^Rudern/ }).getAttribute('aria-expanded')).toBe('true');
     expect(focusOf('Bankdrücken').getByText('Nächster Satz · 1 von 2')).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Rudern' })).toBeNull();
-    expect(screen.getByRole('button', { name: /Rudern/ }).closest('li')!.textContent).toContain('Satz 3');
+    expect(screen.getByRole('button', { name: /^Rudern/ }).closest('li')!.textContent).toContain('Satz 3');
     // looking is not logging: only the focus exercise has Satz geschafft
     expect(screen.getAllByRole('button', { name: 'Satz geschafft' })).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: /Rudern/ }));
-    expect(screen.getByRole('button', { name: /Rudern/ }).getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: /^Rudern/ }));
+    expect(screen.getByRole('button', { name: /^Rudern/ }).getAttribute('aria-expanded')).toBe('false');
     expect(bodyOf(map, 'workout:open1').exercises.map((e) => e.title)).toEqual(['Bankdrücken', 'Rudern']);
   });
 
@@ -313,10 +315,10 @@ describe('the focus card', () => {
     const { port } = fakePort([rec({ ...w, exercises: [...w.exercises, third] })]);
     render(<WorkoutScreen port={port} {...ids} />);
     await resume();
-    fireEvent.click(screen.getByRole('button', { name: /Rudern/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Kniebeuge/ }));
-    expect(screen.getByRole('button', { name: /Rudern/ }).getAttribute('aria-expanded')).toBe('false');
-    expect(screen.getByRole('button', { name: /Kniebeuge/ }).getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: /^Rudern/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Kniebeuge/ }));
+    expect(screen.getByRole('button', { name: /^Rudern/ }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('button', { name: /^Kniebeuge/ }).getAttribute('aria-expanded')).toBe('true');
     expect(focusOf('Bankdrücken').getByText('Nächster Satz · 1 von 2')).toBeTruthy();
   });
 
@@ -324,11 +326,11 @@ describe('the focus card', () => {
     const { port, map } = fakePort([rec(open2())]);
     render(<WorkoutScreen port={port} {...ids} />);
     await resume();
-    fireEvent.click(screen.getByRole('button', { name: /Rudern/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Rudern/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Jetzt diese Übung machen' }));
     expect(focusOf('Rudern').getByText('Nächster Satz · 1 von 3')).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Bankdrücken' })).toBeNull();
-    expect(screen.getByRole('button', { name: /Bankdrücken/ }).textContent).toContain('2 Sätze');
+    expect(screen.getByRole('button', { name: /^Bankdrücken/ }).textContent).toContain('2 Sätze');
     await waitFor(() => expect(bodyOf(map, 'workout:open1').exercises.map((e) => e.title)).toEqual(['Rudern', 'Bankdrücken']));
   });
 
@@ -386,7 +388,7 @@ describe('holding an exercise opens Reihenfolge with it lifted', () => {
     return map;
   };
   afterEach(() => { vi.useRealTimers(); });
-  const danach = () => within(screen.getByRole('list', { name: 'Danach' })).getByRole('button', { name: /Rudern/ });
+  const danach = () => within(screen.getByRole('list', { name: 'Danach' })).getByRole('button', { name: /^Rudern/ });
   const title = () => focusOf('Bankdrücken').getByRole('heading', { name: 'Bankdrücken' });
 
   it('a long press on a row under Danach opens it; a short tap does not', async () => {

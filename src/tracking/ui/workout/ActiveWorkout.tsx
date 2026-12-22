@@ -1,10 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { Exercise } from '../../../shared/exercises';
 import { asksEffort } from '../../effort';
-import { extendRest, restRemainingS, setStudio, swapExercise, addExercise, moveExercise, moveExerciseTo, otherStudio, setEffort, type TrackedWorkout } from '../../session';
-import { refitPlaces } from '../../placement';
-import { ladderHere } from '../../steps';
-import { snapDown } from '../../../shared/loads';
+import { extendRest, restRemainingS, setStudio, addExercise, moveExercise, moveExerciseTo, setEffort, type TrackedWorkout } from '../../session';
 import { takeChange, undoChange } from '../../workout-change';
 import { rememberStudio, renameStudio } from '../../studios';
 import { ExercisePicker } from '../ExercisePicker';
@@ -15,7 +12,8 @@ import { EffortQuestion } from '../EffortQuestion';
 import { Band, BrushTitle, Card, ConfirmLink, Icon, Kicker, RoundButton, Row, RowList, Sheet, TimerCard } from '../kit';
 import { clock } from '../labels';
 import { FocusCard } from './FocusCard';
-import { doneSentence, effortAsk, focusExercise, isDoneExercise, makeCurrent, progressOf, setLine, upNext } from './live-view';
+import { ExerciseMenu } from './ExerciseMenu';
+import { doneSentence, effortAsk, focusExercise, isDoneExercise, makeCurrent, openLabel, progressOf, setLine, upNext } from './live-view';
 import { SetsSheet } from './SetsSheet';
 import { sinceLabel } from './markUsed';
 import { useNow } from '../hooks';
@@ -62,16 +60,19 @@ export function ActiveWorkout({ onMinimize, ...props }: ActiveWorkoutProps & { /
   const thanked = w.exercises.find((e) => e.rid === ui.thanked && e.effort && e.effort !== 'skip');
   const progress = progressOf(w, focus?.rid ?? null);
   const done = doneSentence(progress.doneTitles);
-  // After a move the weights follow the new place; in another studio than the plan's nothing is recomputed.
-  const moved = (to: TrackedWorkout): TrackedWorkout => {
-    if (otherStudio(to.planStudio, a.studioHere, studios)) return to;
-    const snap = (id: string, kg: number): number => {
-      const equipment = catalog.find((c) => c.id === id)?.equipment ?? '';
-      return snapDown(kg, ladderHere(id, equipment, history, a.studioHere, overrides, studios.renames, bars).ladder);
-    };
-    const r = refitPlaces(to, catalog, snap);
-    if (r.changed.length > 0) setNotice(`Die Gewichte von ${r.changed.length > 1 ? `${r.changed.slice(0, -1).join(', ')} und ${r.changed[r.changed.length - 1]}` : r.changed[0]} passen jetzt zur neuen Reihenfolge.`);
-    return r.workout;
+  const menuOf = w.exercises.find((e) => e.rid === ui.menu);
+  const moved = a.refit;
+  /** A row under "Danach": a tap shows the sets, holding it drags, "⋯" opens the menu of this exercise. */
+  const nextRow = (rid: string, value: string) => {
+    const e = w.exercises.find((x) => x.rid === rid)!;
+    const open = ui.peekRid === rid;
+    return (
+      <Row key={rid} title={e.title} value={value} press={a.holdProps(rid)} expanded={open} onClick={() => { if (!a.wasHeld()) set({ peekRid: open ? null : rid }); }}
+        aside={<RoundButton icon="mehr" name={`Menü ${e.title}`} onClick={() => set({ menu: rid })} />}>
+        <ul className="tk-peek">{e.sets.map((x, i) => <li key={x.rid}>{setLine(e, i)}</li>)}</ul>
+        {e.sets.some((x) => x.doneMs === null) && <button type="button" className="secondary" onClick={() => { set({ peekRid: null }); a.actFocused(rid, (x) => moved(makeCurrent(x, rid, a.currentRid))); }}>Jetzt diese Übung machen</button>}
+      </Row>
+    );
   };
   return (
     <div className="tk-screen tk-live">
@@ -110,25 +111,21 @@ export function ActiveWorkout({ onMinimize, ...props }: ActiveWorkoutProps & { /
         </Card>
       )}
       {thanked && <Card soft><p className="tk-maintext">Danke! Das fließt in den nächsten Vorschlag ein.</p></Card>}
-      <FocusCard key={focus?.rid ?? 'none'} a={a} />
+      {/* One card per superset: switching between its exercises keeps the switcher, and the keyboard on it. */}
+      <FocusCard key={focus?.supersetId != null ? `group-${focus.supersetId}` : focus?.rid ?? 'none'} a={a} />
       {focus && (
         <Card soft>
           {next.length > 0 && <Kicker>Danach</Kicker>}
           {next.length > 0 && (
             <RowList label="Danach">
               {next.map((r) => {
-                const open = ui.peekRid === r.rid;
-                const members = w.exercises.filter((e) => e.rid === r.rid || (e.supersetId !== null && e.supersetId === w.exercises.find((x) => x.rid === r.rid)?.supersetId));
+                const first = w.exercises.find((e) => e.rid === r.rid)!;
+                if (first.supersetId === null) return nextRow(r.rid, r.sub);
                 return (
-                  <Row key={r.rid} title={r.title} value={r.sub} press={a.holdProps(r.rid)} expanded={open} onClick={() => { if (!a.wasHeld()) set({ peekRid: open ? null : r.rid }); }}>
-                    {members.map((e) => (
-                      <div key={e.rid}>
-                        {members.length > 1 && <p className="tk-maintext"><b>{e.title}</b></p>}
-                        <ul className="tk-peek">{e.sets.map((s, i) => <li key={s.rid}>{setLine(e, i)}</li>)}</ul>
-                      </div>
-                    ))}
-                    <button type="button" className="secondary" onClick={() => { set({ openRid: r.rid, peekRid: null }); act((x) => moved(makeCurrent(x, r.rid, a.currentRid))); }}>Jetzt diese Übung machen</button>
-                  </Row>
+                  <li key={first.supersetId} className="tk-rowitem tk-nextgroup">
+                    <p className="muted">{r.sub}</p>
+                    <RowList>{w.exercises.filter((e) => e.supersetId === first.supersetId).map((e) => nextRow(e.rid, openLabel(e)))}</RowList>
+                  </li>
                 );
               })}
             </RowList>
@@ -136,6 +133,7 @@ export function ActiveWorkout({ onMinimize, ...props }: ActiveWorkoutProps & { /
           <button type="button" className="secondary tk-iconbtn" onClick={() => set({ picker: { mode: 'add' } })}><Icon name="plus" size={18} /><span>Übung hinzufügen</span></button>
         </Card>
       )}
+      {menuOf && <ExerciseMenu key={`menu-${menuOf.rid}`} a={a} e={menuOf} />}
       {ui.setsRid && <SetsSheet a={a} rid={ui.setsRid} />}
       {ui.reorder && (
         <ReorderSheet workout={w} start={ui.reorder}
@@ -192,8 +190,14 @@ export function ActiveWorkout({ onMinimize, ...props }: ActiveWorkoutProps & { /
           like={picker.mode === 'swap' ? w.exercises.find((x) => x.rid === picker.ex) : undefined}
           onPick={(ex: Exercise) => {
             const p = picker; set({ picker: null });
-            act((x) => (p.mode === 'swap' ? swapExercise(x, p.ex, ex, history, studios) : addExercise(x, ex, history, studios)));
+            if (p.mode === 'swap') a.swapOne(p.ex, ex); else act((x) => addExercise(x, ex, history, studios));
           }} />
+      )}
+      {ui.undo && w.exercises === ui.undo.after && (
+        <div className="tk-undo" role="status">
+          <p>{ui.undo.text}</p>
+          <button type="button" className="secondary" onClick={a.takeBack}>Rückgängig</button>
+        </div>
       )}
     </div>
   );
