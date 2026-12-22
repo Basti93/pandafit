@@ -12,7 +12,7 @@ import { complaintsOpenIn } from './finisher';
 import { planFor } from '../../shared/week-plan';
 
 import type { TrackingPort } from '../ports';
-import { startEmpty, type TrackedWorkout } from '../session';
+import { startEmpty, type StartPlan, type TrackedWorkout } from '../session';
 import { acquireStore } from '../registry';
 import { createWorkoutStore } from '../store';
 
@@ -29,6 +29,7 @@ import { hideStudio, rememberStudio, removeStudio, renameStudio } from '../studi
 import type { GymOutlook as Outlook } from '../../shared/gym-outlook';
 import { clearDraft, deviceStorage, draftDropped, planKeyOf, readDraft, startFromDraft, writeDraft, type DraftStorage } from '../plan-draft';
 import { PlanSheet } from './PlanSheet';
+import { HabitCard } from './HabitCard';
 
 import { prepareStart } from './workout/prepareStart';
 import { ActiveWorkout } from './workout/ActiveWorkout';
@@ -38,7 +39,7 @@ import { useLatest } from './workout/useLatest';
 export { planLine, prepareStart } from './workout/prepareStart';
 
 export function WorkoutScreen({ port, plan = null, planMeta = null, account = 'local', storage = deviceStorage(), openPlan = false, onOpened, routine = null, resume = false, onActive, onDone, now = Date.now, newId = () => crypto.randomUUID() }: {
-  port: TrackingPort; plan?: GymWorkout | null; routine?: GymWorkout | null;
+  port: TrackingPort; plan?: GymWorkout | null; routine?: StartPlan | null;
   /** The plan record around `plan`: its time (the draft's key) and the coach's words for the sheet "Nächstes Training". */
   planMeta?: { atMs: number; dateText?: string; reason: string | null; note: string | null; outlook: Outlook | null } | null;
   /** The draft of the next workout lives on this device, per account (see plan-draft). Null: only in memory. */
@@ -68,7 +69,7 @@ export function WorkoutScreen({ port, plan = null, planMeta = null, account = 'l
   const activitiesQ = usePortRecords(port, 'activities').records;
   const complaintsQ = usePortRecords(port, 'complaint').records;
   const starting = useRef(false);
-  const started = useRef<GymWorkout | null>(null);
+  const started = useRef<StartPlan | null>(null);
   const history = finishedWorkouts(workouts);
   const openRecs = useMemo(() => (workouts ?? []).filter((r) => bodyOf('workout', r).endMs === null).sort((a, b) => bodyOf('workout', b).startMs - bodyOf('workout', a).startMs), [workouts]);
   // What the effects below read when they fire; they fire on their own triggers, not when these change.
@@ -118,7 +119,7 @@ export function WorkoutScreen({ port, plan = null, planMeta = null, account = 'l
     } finally { starting.current = false; }
   }
   // A start from a plan: prepareStart, then begin; a finished workout whose change mark got lost is made up here.
-  const startPlan = async (g: GymWorkout): Promise<boolean> => {
+  const startPlan = async (g: StartPlan): Promise<boolean> => {
     const { workout, notice } = await prepareStart(port, g, { now, newId, catalog, studio, studios });
     if (!(await begin(workout, notice))) return false;
     await markUsedNow(port, now);
@@ -226,7 +227,8 @@ export function WorkoutScreen({ port, plan = null, planMeta = null, account = 'l
     <div className="tk-screen">
       {message && <p role="status" className="tk-note">{message}</p>}
       {summary && <WorkoutSummary workout={summary} next={nextSteps} onDone={() => { setPendingSummary(null); setSummaryId(null); onDone?.(); }}
-        nowMs={now()} today={planFor(weekplansQ ?? [], dateKey(now()))} activities={mergedActivities(activitiesQ, workouts).items} complaintsOpen={complaintsOpenIn(complaintsQ)} />}
+        nowMs={now()} today={planFor(weekplansQ ?? [], dateKey(now()))} activities={mergedActivities(activitiesQ, workouts).items} complaintsOpen={complaintsOpenIn(complaintsQ)}
+        habit={<HabitCard key={summary.id} port={port} workout={summary} now={now} />} />}
       <SyncNote port={port} />
       {!summary && (
         <>
@@ -266,7 +268,7 @@ export function WorkoutScreen({ port, plan = null, planMeta = null, account = 'l
           <RowList>
             {routines.map((r) => {
               const body = bodyOf('routine', r);
-              return <Row key={r.id} title={`${body.name} starten`} onClick={() => { setOthers(false); void startPlan(body); }} />;
+              return <Row key={r.id} title={`${body.name} starten`} onClick={() => { setOthers(false); void startPlan({ ...body, routineId: r.id }); }} />;
             })}
             <Row title="Leeres Training starten" onClick={() => { setOthers(false); void begin(startEmpty(now(), newId())); }} />
           </RowList>
