@@ -30,6 +30,9 @@ import { CHART_PERIODS, chartPeriodRange, isChartPeriod, type MuscleChart } from
 import type { IntensityChart } from '../../shared/intensity-chart';
 import { cardFields, type ChartCard } from '../../shared/chart-card';
 import { DRIFT_QUESTION } from './block-watch';
+import { ENTRY_LABEL, ENTRY_SPORTS, MAX_CLAIMS, readClaim, type TrainingClaim } from '../../shared/activity-entry';
+import { enteredOf, isRecorded } from '../entered';
+import type { TrainingSession } from '../all-training';
 
 const EXCLUDABLE = FAMILY_IDS.filter((f) => f !== 'other');
 
@@ -61,6 +64,8 @@ type Deps = {
   strengthFacts?: (profileId: string) => StrengthFacts | null;
   /** Per exercise of the open workout: its last sessions and the app's suggestion with the reason (see GymCoach.recentOf). */
   recentStrength?: (profileId: string, exerciseIds: string[], studio?: string) => Record<string, object>;
+  /** Every activity recorded so far, so Bo never enters a training twice. */
+  recorded?: (profileId: string) => TrainingSession[];
   /** The muscle chart of the recorded workouts in a period, counted by code; null without strength workouts in it. */
   muscleChart?: (profileId: string, fromMs: number, toMs: number) => MuscleChart | null;
   /** The intensity chart (Kraft, Ausdauer and hard sessions per week against the goal) of the training in a period, counted by code; null without training in it. */
@@ -89,6 +94,7 @@ Ein Vorschlag (proposal) ist immer eine ganze Woche von Montag bis Sonntag (sieb
 Regeln, die der Code prüft: höchstens zwei harte Tage pro Woche; kein harter Rad- oder Lauftag am Tag nach einem harten Beintag; die lange Einheit nicht am Tag nach einem Beintag; höchstens zwei Einheiten pro Tag, die zweite nur auf Wunsch.
 Will die Person ausdrücklich mehr als die Regeln erlauben, sag einmal klar und ohne Drama, was du davon hältst, und setze riderAskedForMore auf true; sonst ist es false. Bei offenen Beschwerden (beschwerden) bleibst du vorsichtig, das gilt immer.
 Plane nur Sportarten, die die Person macht oder ausdrücklich will (siehe letzteTage). Hevy und Garmin sind optional; erwähne sie nicht.
+Erzählt die Person von einem Training, das sie gemacht hat und das in letzteTage an dem Tag fehlt, nenne es in trainings (sport gym, bike, run, swim oder other; date; minutes) und sag in text kurz, dass sie es mit „Übernehmen“ eintragen kann. Kennst du die Dauer nicht, lass das Training weg und frag in text nach den Minuten; schätze nie. Behaupte nicht, du hättest etwas eingetragen. Sonst ist trainings leer.
 Beschwerden kommen jetzt über diesen Chat: Erzählt die Person von einem neuen Schmerz oder Zwicken (etwa "Knie zwickt"), setze newComplaint auf einen kurzen Text in ihren Worten und plane vorsichtig; sonst ist newComplaint null. Sagt sie, dass eine Beschwerde aus beschwerden vorbei ist, nenne deren id in complaintsOver; sonst ist complaintsOver leer. Sagt sie, dass eine Beschwerde besser wird, aber noch nicht weg ist, nenne deren id in complaintsHealing; sonst ist complaintsHealing leer. Ohne klare Aussage änderst du nichts. Frag nicht nach, ob du sie eintragen sollst.
 ${PUSH_NOW_GUIDE}
 ${LONG_TERM_GUIDE} Wenn es passt, sag in einem Halbsatz, wo die Person gerade steht (etwa „dritte volle Woche, nächste Woche darf leichter werden“).
@@ -188,10 +194,11 @@ const workoutSchema = {
 };
 
 export const answerSchema = {
-  type: 'object', additionalProperties: false, required: ['text', 'proposal', 'riderAskedForMore', 'newComplaint', 'complaintsOver', 'complaintsHealing', 'tasks', 'nextChange', 'ruleDraft', 'acceptsRule', 'endsBlock', 'chart'],
+  type: 'object', additionalProperties: false, required: ['text', 'proposal', 'riderAskedForMore', 'newComplaint', 'complaintsOver', 'complaintsHealing', 'tasks', 'nextChange', 'ruleDraft', 'acceptsRule', 'endsBlock', 'chart', 'trainings'],
   properties: {
     text: { type: 'string' },
     chart: chartSchema,
+    trainings: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['sport', 'date', 'minutes'], properties: { sport: { enum: [...ENTRY_SPORTS] }, date: { type: 'string' }, minutes: { type: 'integer' } } } },
     acceptsRule: { type: 'boolean' },
     endsBlock: { type: 'boolean' },
     nextChange: nextChangeSchema,
@@ -316,6 +323,7 @@ export class ChatCoach {
         accepts: raw.acceptsRule === true,
         ends: raw.endsBlock === true,
         chartRaw: raw.chart,
+        trainingsRaw: raw.trainings,
       };
     };
     let a = await ask(prompt);
@@ -348,6 +356,8 @@ export class ChatCoach {
       if (line) msg.text += `\n${line}`;
       if (a.draft.ops.length) msg.draft = { ops: a.draft.ops, reason: a.draft.reason };
     }
+    // Only the rider's own words report a training.
+    if (fromRider) this.addTrainings(msg, id, a.trainingsRaw, now);
     // Only the rider's own words ask for a chart.
     if (fromRider) { const chart = this.chartOf(id, a.chartRaw, now); Object.assign(msg, cardFields(chart ? [chart] : [])); }
     // Only the rider's own words propose a rule or a goal.
@@ -356,6 +366,21 @@ export class ChatCoach {
     else if (a.proposal && a.more && !careful) { msg.proposal = a.proposal; msg.warnings = broken; }
     else if (a.proposal) msg.text += `\n\nMein Vorschlag passte nicht zu unseren Regeln für Erholung (${broken.map((b) => b.replace(/\.$/, '')).join('; ')}), deshalb lasse ich ihn weg. Sag mir, was dir wichtig ist, dann versuche ich es anders.`;
     return msg;
+  }
+
+  /** The reported trainings the card offers: named day and minutes, not in the future, not older than the days Bo sees, not yet recorded. */
+  private addTrainings(msg: Answer, id: string, raw: unknown, now: number): void {
+    const today = dateKey(now);
+    const claims = (Array.isArray(raw) ? raw : []).flatMap((x) => readClaim(x) ?? []).filter((c) => c.date <= today && c.date >= addDays(today, -DAYS_SHOWN));
+    if (claims.length === 0) return;
+    let sessions: TrainingSession[] = [];
+    try { sessions = this.deps.recorded?.(id) ?? []; } catch { /* only the entries count then */ }
+    const entries = enteredOf(this.deps.store.all(id, 'entry'), []);
+    const known = (c: TrainingClaim) => isRecorded(sessions, c.sport, c.date) || entries.some((e) => e.entry === c.sport && dateKey(e.startMs) === c.date);
+    const fresh = claims.filter((c, i) => !known(c) && claims.findIndex((o) => o.sport === c.sport && o.date === c.date) === i).slice(0, MAX_CLAIMS);
+    const twice = [...new Set(claims.filter(known).map((c) => ENTRY_LABEL[c.sport]))];
+    if (twice.length > 0) msg.text += `\n${twice.join(' und ')} steht für den Tag schon bei deinen Aktivitäten, deshalb trage ich nichts doppelt ein.`;
+    if (fresh.length > 0) msg.trainings = fresh;
   }
 
   /** The chart Bo asked for: only the known kinds (`sport`, the old name of the intensity chart, is still taken) and periods; the numbers come from the recorded training. Null when not asked, unknown, without data or on error. */

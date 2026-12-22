@@ -686,3 +686,24 @@ describe('Intensitätsansicht im Chat', () => {
     expect(calls).toEqual(['muskeln']);
   });
 });
+
+describe('a reported training that is not recorded', () => {
+  const answer = (trainings: object[]) => async () => ({ text: 'Stark.', proposal: null, riderAskedForMore: false, trainings });
+  const claim = (date: string, sport = 'swim') => ({ sport, date, minutes: 40 });
+  it('is offered to enter; one without minutes, in the future or too old is not', async () => {
+    const s = store([rider('r1', 'Gestern war ich 40 Minuten schwimmen')]);
+    await coach(s, answer([claim('2026-11-03'), { sport: 'gym', date: '2026-11-02' }, claim('2026-11-05'), claim('2026-08-01')])).tick('p');
+    expect(replies(s)[0]!.trainings).toEqual([claim('2026-11-03')]);
+  });
+  it('is never entered twice for a sport and day', async () => {
+    const s = store([rider('r1', 'Am Dienstag war ich schwimmen und radeln'), { kind: 'entry', id: 'e-x-0', updatedMs: 1, deleted: false, body: { sport: 'swim', startMs: NOW - 86_400_000, minutes: 30 } }]);
+    const c = new ChatCoach({
+      store: s as never, nowMs: () => NOW, newId: () => `c${++n}`, ask: answer([claim('2026-11-03'), claim('2026-11-03', 'bike')]) as never,
+      recorded: () => [{ key: 'garmin-1', source: 'andere', title: null, sport: 'cycling', startMs: NOW - 86_400_000, minutes: 45 }],
+    });
+    await c.tick('p');
+    const [m] = replies(s);
+    expect(m!.trainings).toBeUndefined();
+    expect(m!.text).toContain('deshalb trage ich nichts doppelt ein');
+  });
+});

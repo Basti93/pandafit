@@ -1,3 +1,4 @@
+import { readEntry } from '../shared/activity-entry';
 import type { RecordKind, TrackedRecord } from '../shared/records';
 import { readMealPlan } from '../shared/meals';
 import { readRunBody } from '../shared/run';
@@ -61,6 +62,7 @@ export function validBody(kind: RecordKind, body: unknown): boolean {
     case 'health': return readHealth(body) !== null;
     case 'activities': return readActivities(body) !== null;
     case 'daytext': return readDayText(body) !== null;
+    case 'entry': return readEntry(body) !== null;
   }
 }
 

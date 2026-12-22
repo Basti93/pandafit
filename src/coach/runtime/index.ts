@@ -33,6 +33,7 @@ import { dateKey, dayRatings, type DayRating } from '../day-load';
 import { allTraining } from '../all-training';
 import { activitiesHint, allActivities, ActivitySeen, doneByDate } from '../activity-feed';
 import { manualRuns } from '../run/runs';
+import { enteredOf } from '../entered';
 import { CoachTasks, type GivenTask, type TaskFrom } from '../coach-tasks';
 import { statsContent, weekIntensity, type StatsContentInput } from '../stats/stats-content';
 import { buildIntensityChart, type IntensityChart } from '../../shared/intensity-chart';
@@ -206,14 +207,21 @@ export const createCoachRuntime = (opts: RuntimeOptions): CoachRuntime => {
     return hrMaxFor({ ...(p?.hrMaxBpm ? { hrMaxBpm: p.hrMaxBpm } : {}), ...(birthDate ? { birthDate } : {}) }, nowMs())?.bpm ?? null;
   };
   /** What the stats and the intensity chart count: the recorded training of a profile from all sources. */
-  const statsInputOf = (id: string): StatsContentInput => ({
-    nowMs: nowMs(), rides: coach.state(id).summaries, history: gym.history(id), runs: run.runsFor(id),
-    mobility: records.all(id, 'mobility'), activities: garminData(id)?.activities ?? [],
-    ratings: (dates) => ratingsOf(id, dates, 'done'), goal: goalOfProfile(records, id, dateKey(nowMs())).strength,
-    templateMuscle: (templateId) => gym.templateMuscle(id, templateId),
-    ftp: coach.state(id).ftpHistory, weightKg: profiles().find((p) => p.id === id)?.weightKg ?? null,
-    hrMaxBpm: hrMaxOf(id),
-  });
+  const statsInputOf = (id: string): StatsContentInput => {
+    // Entered trainings count like recorded ones: strength as a session without exercises, runs as runs, the rest as from the watch.
+    const entered = enteredOf(records.all(id, 'entry'), allActivities({ rides: coach.state(id).summaries, workouts: gym.history(id), activities: garminData(id)?.activities, manualRuns: manualRuns(records.all(id, 'run'), null) }));
+    return {
+      nowMs: nowMs(), rides: coach.state(id).summaries,
+      history: [...gym.history(id), ...entered.filter((e) => e.entry === 'gym').map((e) => ({ ...e, exercises: [] }))],
+      runs: [...run.runsFor(id), ...entered.filter((e) => e.entry === 'run')],
+      mobility: records.all(id, 'mobility'),
+      activities: [...(garminData(id)?.activities ?? []), ...entered.filter((e) => e.entry !== 'gym' && e.entry !== 'run').map((e) => ({ ...e, fromBikeCoach: false }))],
+      ratings: (dates) => ratingsOf(id, dates, 'done'), goal: goalOfProfile(records, id, dateKey(nowMs())).strength,
+      templateMuscle: (templateId) => gym.templateMuscle(id, templateId),
+      ftp: coach.state(id).ftpHistory, weightKg: profiles().find((p) => p.id === id)?.weightKg ?? null,
+      hrMaxBpm: hrMaxOf(id),
+    };
+  };
   /** The intensity chart of a period: strength sessions, moderate-equivalent minutes and hard sessions per week against the goal's bands (with a temporary focus); null without training in it. */
   const intensityChartOf = (id: string, fromMs: number, toMs: number): IntensityChart | null => {
     const input = statsInputOf(id), goal = goalOfProfile(records, id, dateKey(toMs));
@@ -248,6 +256,7 @@ export const createCoachRuntime = (opts: RuntimeOptions): CoachRuntime => {
     giveTask: (id, t) => giveTask(id, 'chat', t),
     strengthFacts: (id) => gym.reviewFacts(id),
     recentStrength: (id, ids, studio) => gym.recentOf(id, ids, studio),
+    recorded: (id) => activitiesOf(id),
     muscleChart: (id, fromMs, toMs) => gym.muscleChart(id, fromMs, toMs),
     intensityChart: intensityChartOf,
   });
@@ -279,7 +288,7 @@ export const createCoachRuntime = (opts: RuntimeOptions): CoachRuntime => {
   /** Every activity of a profile from every source: rides, strength (app and Hevy), Garmin, runs entered by hand. */
   const activitiesOf = (id: string) => allActivities({
     rides: coach.state(id).summaries, workouts: gym.history(id), activities: garminData(id)?.activities,
-    manualRuns: manualRuns(records.all(id, 'run'), null),
+    manualRuns: manualRuns(records.all(id, 'run'), null), entries: records.all(id, 'entry'),
   });
   /** Which sports were really done on each date, from every source. Planned sessions are not in it. */
   const doneOf = (id: string): Record<string, Sport[]> => { try { return doneByDate(activitiesOf(id)); } catch { return {}; } };
