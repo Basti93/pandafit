@@ -51,6 +51,24 @@ const riderMsg = rec('chat', 'r1', { role: 'rider', text: 'Freitag Studio', atMs
 const coachMsgWithProposal = rec('chat', 'c1', { role: 'coach', text: 'Wie wäre das?', atMs: NOW - 500, replyTo: 'r1', proposal });
 const daytext = rec('daytext', 'today', { type: 'daytext', date: '2026-11-04', text: 'Schön, dass du dran bist.', atMs: NOW });
 
+describe('Heute asks about a quiet complaint', () => {
+  const complaint = (id: string, text: string, days: number, status = 'active'): TrackedRecord => ({ kind: 'complaint', id, updatedMs: NOW - days * DAY, deleted: false, body: { text, status, atMs: NOW - 40 * DAY } });
+  it('only after 10 days without news, one at a time, the oldest first', async () => {
+    await boot([complaint('a', 'Knie zwickt', 9), complaint('o', 'Rücken', 30, 'over')]);
+    expect(screen.queryByRole('region', { name: 'Nachfrage von Bo' })).toBeNull();
+    cleanup();
+    await boot([complaint('a', 'Knie zwickt', 11), complaint('b', 'Schulter zieht', 15, 'healing')]);
+    const card = await screen.findByRole('region', { name: 'Nachfrage von Bo' });
+    expect(card.textContent).toContain('Du hattest „Schulter zieht“ erwähnt.');
+    expect(card.textContent).not.toContain('Knie');
+  });
+  it('an answer writes the complaint anew, so it is quiet again', async () => {
+    await boot([complaint('a', 'Knie zwickt', 11)]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Noch da' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Nachfrage von Bo' })).toBeNull());
+  });
+});
+
 describe('Heute in the Dojo', () => {
   it('shows the week path, Bo at his place, one Jetzt dran card, then only meals and tomorrow', async () => {
     await boot([daytext, weekplanWithGymToday, planRecord]);

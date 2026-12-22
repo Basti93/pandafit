@@ -29,6 +29,7 @@ import { dayClip } from '../../tracking/ui/panda-day';
 import { dayLine } from '../../shared/day-text';
 import { ridesOf } from '../../tracking/ui/bike-view';
 import { lastFeedback } from '../../tracking/ui/last-feedback';
+import { ComplaintCard } from '../../tracking/ui/ComplaintCard';
 
 const readClosed = (storage: { getItem(k: string): string | null }, key: string): string[] => {
   try { const v: unknown = JSON.parse(storage.getItem(key) ?? '[]'); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; } catch { return []; }
@@ -184,6 +185,8 @@ export function Heute({ goTraining, goRun, goBike, goCoach, goQuestion, skipQues
             text="Krafttraining, Laufen und Essen schaltest du im Profil ein. Die Woche planst du dann mit Bo."
             primary={{ label: 'Woche planen', onClick: goCoach }} secondary={{ label: 'Im Profil auswählen', onClick: goProfile }} more={mobilityRow} />
         ) : <TodayCard port={port} weekplans={weekplans} runs={runs} nowMs={now} gym={gym} onRun={goRun} bike={bike} extra={mobilityRow} />}
+      {/* Not beside a running workout: there is one thing to do then. */}
+      {!open && workouts !== null && <ComplaintCard port={port} now={env.now} records={complaints ?? []} />}
       {meals && goMeal && <DayMeals port={port} now={env.now} onOpen={goMeal} />}
       {tomorrowPlan && <RowCard icon={SPORT_ICON[tomorrowPlan.sport]} kicker="Morgen" title={planDayLabel(tomorrowPlan)} onClick={openTomorrow} />}
       {sheetDate && <DaySheet port={port} date={sheetDate} now={env.now} spontaneous={week.spontaneous} onClose={() => setSheetDate(null)} />}
