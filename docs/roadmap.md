@@ -70,6 +70,7 @@ Stand 06.11.2026. Diese Seite ersetzt die parallelen Listen „Auftrag 0–12“
 | ✅ | **Routinen aus Gewohnheiten** | Nach dem Training fragt die App höchstens einmal, ob eine wiederholte eigene Wahl bleiben soll: neue Routine, Routine anpassen oder Wunsch an Bo. Übernehmen, Nein danke und Rückgängig; Bo kennt die Routinen als Hinweis. | Wunsch Dezember 2026 |
 | ✅ | **Übliche Trainingslänge** | Ohne eingestellte Zeit richtet sich Bo ungefähr nach der üblichen Länge der eigenen Krafttrainings; ist das nächste deutlich länger, fragt die Karte „Kürzer planen“ oder „Passt so“. Nie ein hartes Limit. | Wunsch 22.12.2026 |
 | ✅ | **Tage verschieben** | In der Woche zwei Tage tauschen oder einen Tag zum Ruhetag machen, mit Hinweis bei verletzter Erholungsregel und Rückgängig. | Wunsch 22.12.2026 |
+| ✅ | **Ruhigere Seiten** | Auf Heute steht „Jetzt dran“ direkt unter dem Wochenweg, Bo hat eine Sprechblase mit dem Wichtigsten und dahinter den Rest, die Mahlzeiten sind eine Karte. Im laufenden Training sitzt der Fortschritt im Kopf, und die Pause ist eine flache Leiste. | Karte „Dein Training“ |
 
 Die Reihenfolge folgt dem Nutzen: A–C machen die Kraftdaten verlässlich, D ist die Voraussetzung dafür, dass E–H dem Coach mehr erlauben.
 

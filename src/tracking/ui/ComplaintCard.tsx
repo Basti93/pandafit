@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import type { TrackedRecord } from '../../shared/records';
 import { ruleNumber } from '../../shared/training-policy';
 import type { TrackingPort } from '../ports';
@@ -24,7 +24,7 @@ export function silentComplaint(records: readonly TrackedRecord[], nowMs: number
  * Bo asks about one quiet complaint. Only the person ends it; every answer writes the record anew, which starts the days again
  * (the coaching side takes a changed status from the record, see mac-sync).
  */
-export function ComplaintCard({ port, now, records }: { port: TrackingPort; now: () => number; records: readonly TrackedRecord[] }) {
+export function ComplaintCard({ port, now, records, more }: { more?: ReactNode; port: TrackingPort; now: () => number; records: readonly TrackedRecord[] }) {
   const [failed, setFailed] = useState(false);
   const busy = useRef(false);
   const due = silentComplaint(records, now());
@@ -41,8 +41,7 @@ export function ComplaintCard({ port, now, records }: { port: TrackingPort; now:
   };
   return (
     <section aria-label="Nachfrage von Bo" className="tk-feedback">
-      <p className="tk-kicker">Kurze Nachfrage</p>
-      <BoBubble portrait="mini" actions={<>
+      <BoBubble portrait="mini" more={more} actions={<>
         <button type="button" className="secondary" onClick={() => void answer('over')()}>Ist weg</button>
         <button type="button" className="secondary" onClick={() => void answer('healing')()}>Wird besser</button>
         <button type="button" className="secondary" onClick={() => void answer(null)()}>Noch da</button>

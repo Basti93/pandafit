@@ -694,7 +694,7 @@ test('the workout shows how long it has been running', async () => {
   render(<WorkoutScreen port={port} {...ids} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Weitermachen' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Mehr zum Training' }));
-  expect((await screen.findByRole('timer', { name: 'Trainingsdauer' })).textContent).toBe('Läuft seit 1 Min');
+  expect((await screen.findByRole('timer', { name: 'Trainingsdauer' })).textContent).toBe('läuft seit 1 Min');
 });
 
 test('two exercises can be joined to a superset and taken apart again from the menu', async () => {

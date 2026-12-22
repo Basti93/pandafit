@@ -491,7 +491,7 @@ async function main() {
   await step('heute-frage', async () => {
     // The tab bar is fixed over the full-page capture; the question is photographed on its own, with the card around it.
     if (filter && !'heute-frage'.includes(filter)) return;
-    const q = page.getByRole('group', { name: 'Fragen von Bo' });
+    const q = page.getByRole('group', { name: 'Frage von Bo' }).first();
     await q.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await page.waitForTimeout(350);
     await page.screenshot({ path: join(out, 'heute-frage.png') });

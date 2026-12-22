@@ -70,12 +70,12 @@ describe('Heute asks about a quiet complaint', () => {
 });
 
 describe('Heute in the Dojo', () => {
-  it('shows the week path, Bo at his place, one Jetzt dran card, then only meals and tomorrow', async () => {
+  it('shows the week path, one Jetzt dran card, Bo at his place, then only meals and tomorrow', async () => {
     await boot([daytext, weekplanWithGymToday, planRecord]);
     const path = await screen.findByRole('list', { name: 'Wochenweg' });
     const bo = screen.getByLabelText('Satz von Bo');
     const now = screen.getByRole('region', { name: /^Heute/ });
-    expect(before(path, bo) && before(bo, now)).toBe(true);
+    expect(before(path, now) && before(now, bo)).toBe(true);
     expect(bo.querySelector('.tk-scene[data-place="dojo"]')).toBeTruthy();
     expect(screen.getAllByText('Jetzt dran')).toHaveLength(1);
     expect(within(now).getByRole('heading').textContent).toBe('Oberkörper A');
@@ -160,7 +160,7 @@ describe('Heute in the Dojo', () => {
     expect(screen.queryByRole('button', { name: 'Training starten' })).toBeNull();
     expect(screen.queryAllByText('Jetzt dran')).toHaveLength(0);
     expect(screen.getByText('Läuft noch')).toBeTruthy();
-    expect(before(screen.getByLabelText('Satz von Bo'), go)).toBe(true);
+    expect(before(go, screen.getByLabelText('Satz von Bo'))).toBe(true);
     fireEvent.click(go);
     expect(await screen.findByRole('button', { name: 'Training beenden' })).toBeTruthy();
   });

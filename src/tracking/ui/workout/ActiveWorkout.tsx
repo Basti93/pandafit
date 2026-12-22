@@ -20,10 +20,10 @@ import { useNow } from '../hooks';
 import { playRestBeep, restBeepAt } from './restSound';
 import { NOT_SAVED, useActiveWorkout, type ActiveWorkoutProps } from './useActiveWorkout';
 
-/** "Läuft seit …": shows minutes only, so it beats once a minute. */
-function LiveSince({ startMs, now }: { startMs: number; now: () => number }) {
+/** "… läuft seit …": shows minutes only, so it beats once a minute. */
+function LiveSince({ startMs, now, lead }: { /** Stands before it on the same line. */ lead?: string; startMs: number; now: () => number }) {
   const t = useNow(60_000, true, now);
-  return <p role="timer" aria-label="Trainingsdauer" className="muted">Läuft seit {sinceLabel(t - startMs)}</p>;
+  return <p className="muted">{lead && `${lead}, `}<span role="timer" aria-label="Trainingsdauer">{lead ? 'läuft' : 'Läuft'} seit {sinceLabel(t - startMs)}</span></p>;
 }
 
 /** From this many seconds left the card shows the calm "nearly over" state. */
@@ -44,7 +44,7 @@ function RestBar({ w, now, act }: { w: TrackedWorkout; now: () => number; act: (
   const ending = remaining <= REST_ENDING_S;
   return (
     <div className="tk-livepause">
-      <TimerCard label="Satzpause" text={ending ? 'Gleich geht’s weiter, noch' : 'Pause, noch'} time={clock(remaining)} progress={remaining / Math.max(1, w.rest.durationS)} ending={ending} more={{ label: '30 s mehr', onClick: () => act((x) => extendRest(x)) }} end={{ label: 'Pause beenden', onClick: () => act((x) => ({ ...x, rest: null })) }}
+      <TimerCard label="Satzpause" text={ending ? 'Gleich weiter' : 'Pause'} time={clock(remaining)} progress={remaining / Math.max(1, w.rest.durationS)} ending={ending} more={{ label: '+30 s', name: '30 s mehr', onClick: () => act((x) => extendRest(x)) }} end={{ label: 'Beenden', name: 'Pause beenden', onClick: () => act((x) => ({ ...x, rest: null })) }}
       />
     </div>
   );
@@ -80,10 +80,16 @@ export function ActiveWorkout({ onMinimize, ...props }: ActiveWorkoutProps & { /
         <RoundButton icon="verkleinern" name="Verkleinern, Training läuft weiter" onClick={onMinimize} />
         <div className="tk-livehead-mid">
           <BrushTitle level={1}>{w.title}</BrushTitle>
-          <LiveSince startMs={w.startMs} now={now} />
+          <LiveSince startMs={w.startMs} now={now} lead={progress.total > 0 ? `Übung ${progress.index} von ${progress.total}` : undefined} />
         </div>
         <RoundButton icon="mehr" name="Mehr zum Training" onClick={() => set({ topMenu: true })} />
       </div>
+      {progress.total > 0 && (
+        <div role="group" aria-label="Dein Training" className="tk-liveprog">
+          <Band parts={progress.parts} />
+          {done && <button type="button" className="link" aria-haspopup="dialog" onClick={() => set({ doneOpen: true })}>{done}<span aria-hidden="true">&nbsp;›</span></button>}
+        </div>
+      )}
       {save === 'unsaved' && (
         <p role="status" className="tk-note">
           Das konnte gerade nicht gespeichert werden. Dein Training bleibt hier offen und wird mit dem nächsten Schritt erneut gespeichert.
@@ -92,16 +98,6 @@ export function ActiveWorkout({ onMinimize, ...props }: ActiveWorkoutProps & { /
       )}
       {ui.notice && <p role="note" className="tk-note">{ui.notice}</p>}
       {w.rest && !ui.ask && <RestBar w={w} now={now} act={act} />}
-      {progress.total > 0 && (
-        <Card label="Dein Training">
-          <div className="tk-liveprog">
-            <Kicker>Dein Training</Kicker>
-            <span className="muted">Übung {progress.index} von {progress.total}</span>
-          </div>
-          <Band parts={progress.parts} />
-          {done && <button type="button" className="link" aria-haspopup="dialog" onClick={() => set({ doneOpen: true })}>{done}<span aria-hidden="true">&nbsp;›</span></button>}
-        </Card>
-      )}
       <WorkoutCoach port={port} workout={w} catalog={catalog} now={now} newId={newId} openSignal={ui.coachAsk}
         onTake={(id, c) => act((x) => takeChange(x, id, c, history, catalog, studios, now(), excluded).workout)} onUndo={(id) => act((x) => undoChange(x, id).workout)} />
       {asking && (

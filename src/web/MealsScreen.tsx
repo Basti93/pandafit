@@ -8,7 +8,7 @@ import {
 } from '../shared/meals';
 import type { WebPort } from './webPort';
 import { usePortRecords } from '../tracking/ui/hooks';
-import { RowCard, Sheet } from '../tracking/ui/kit';
+import { Card, Kicker, RowCard, Sheet } from '../tracking/ui/kit';
 import { MealImage } from './essen/MealImage';
 import { lastMealWeek, mealDayOf, mealWeeks, firstWeek, WISH_SENT, type MealAt, type Week } from './essen/meals-view';
 import { KeptPage } from './essen/EssenPage';
@@ -159,17 +159,17 @@ export function DayMeals({ port, now, onOpen }: { port: WebPort; now: () => numb
   // Cooked today, eaten again later (a later day, or the evening for a midday dish): "Heute vorkochen".
   const ahead = meals.filter((m) => !m.reuseOf && week.plan.meals.some((r) => r.reuseOf === mealKey(m.day, m.slot) && (r.day > m.day || SLOTS.indexOf(r.slot) > SLOTS.indexOf(m.slot))));
   return (
-    <section aria-label={heading}>
-      <h2 className="tk-section">{heading}</h2>
-      <div className="tk-rowcards" role="list" aria-label={heading}>
+    <Card label={heading}>
+      <Kicker heading>{heading}</Kicker>
+      <div className="tk-rowcards inside" role="list" aria-label={heading}>
         {meals.map((m) => (
           <div role="listitem" key={m.slot}>
-            <RowCard picture={<MealImage recipeId={m.dish.recipeId} slot={m.slot} />} kicker={SLOT_LABEL[m.slot]} title={m.dish.side ? `${m.dish.title} + ${m.dish.side.name}` : m.dish.title} sub={label(m)} onClick={() => onOpen({ week: week.plan.week, meal: mealKey(m.day, m.slot) })} />
+            <RowCard flat picture={<MealImage recipeId={m.dish.recipeId} slot={m.slot} />} kicker={SLOT_LABEL[m.slot]} title={m.dish.side ? `${m.dish.title} + ${m.dish.side.name}` : m.dish.title} sub={label(m)} onClick={() => onOpen({ week: week.plan.week, meal: mealKey(m.day, m.slot) })} />
           </div>
         ))}
       </div>
       {ahead.length > 0 && <p className="muted">Heute vorkochen: {ahead.map((m) => m.dish.title).join(', ')}</p>}
-    </section>
+    </Card>
   );
 }
 
