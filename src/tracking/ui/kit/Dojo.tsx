@@ -25,7 +25,7 @@ export function BrushTitle({ children, level = 2 }: { children: ReactNode; level
   );
 }
 
-type Action = { label: string; onClick: () => void };
+type Action = { label: string; /** What a screen reader says when the visible label is short. */ name?: string; onClick: () => void };
 
 /** "Jetzt dran": the one main card of a screen. The same look everywhere. `middle` sits between the text and the buttons (a band, a small figure); `more` holds quiet extras below the buttons; `picture` stands on top, centred (the meal of Essen). */
 export function MainCard({ kicker, title, text, primary, secondary, middle, more, label, picture }: { kicker: string; title: string; text?: ReactNode; primary?: Action; secondary?: Action; middle?: ReactNode; more?: ReactNode; picture?: ReactNode; label?: string }) {
@@ -48,13 +48,14 @@ export function MainCard({ kicker, title, text, primary, secondary, middle, more
 }
 
 /** A speech bubble with a small tail. `tail="right"` is the user's own bubble; `foot` is a small muted line (time, label). */
-export function Bubble({ children, actions, tail = 'left', foot }: { children: ReactNode; actions?: ReactNode; tail?: 'left' | 'right' | 'none'; foot?: ReactNode }) {
+export function Bubble({ children, actions, tail = 'left', foot, more }: { children: ReactNode; actions?: ReactNode; tail?: 'left' | 'right' | 'none'; foot?: ReactNode; /** The way to Bo's other messages, last in the bubble. */ more?: ReactNode }) {
   return (
     <div className={tail === 'right' ? 'tk-bubble right' : 'tk-bubble'}>
       {tail !== 'none' && <span className="tk-bubble-tail" aria-hidden="true" />}
       <div className="tk-bubble-text">{children}</div>
       {actions && <div className="tk-bubble-actions">{actions}</div>}
       {foot && <p className="tk-bubble-foot">{foot}</p>}
+      {more}
     </div>
   );
 }
@@ -80,16 +81,16 @@ export function BackButton({ label, onClick }: { label?: string; onClick: () => 
 }
 
 /** Bo's two buttons, the same on every page: "Vorschlag ansehen" (the main one) and "Frag Bo, deinen Sensai" with the speech icon. */
-export function SeeProposalButton({ onClick }: { onClick: () => void }) {
-  return <button type="button" className="primary" onClick={onClick}>{BO_LINES.seeProposal}</button>;
+export function SeeProposalButton({ onClick, quiet = false }: { onClick: () => void; /** Beside a card that has the main button of the page. */ quiet?: boolean }) {
+  return <button type="button" className={quiet ? 'secondary' : 'primary'} onClick={onClick}>{BO_LINES.seeProposal}</button>;
 }
 export function AskBoButton({ onClick }: { onClick: () => void }) {
   return <button type="button" className="secondary" onClick={onClick}><Icon name="sprechen" size={18} /><span>{BO.ask}</span></button>;
 }
 
 /**
- * The one slim timer card (the rest between sets): the text is plain text, two `secondary` buttons beside it (`more` and `end`).
- * On a narrow phone the buttons wrap into a second row. `label` names the timer. Where it sits (sticky) is the screen's layout.
+ * The one slim timer card (the rest between sets): the text above the time, two `secondary` buttons beside it (`more` and `end`),
+ * the thin bar below. `label` names the timer. Where it sits (sticky) is the screen's layout.
  */
 export function TimerCard({ label, text, time, progress, ending = false, more, end }: { label: string; text: string; time: string; /** 0..1 of the rest that is left; draws the thin bar. */ progress?: number; /** The last seconds: calm colour and label change, no blinking. */ ending?: boolean; more: Action; end: Action }) {
   return (
@@ -102,8 +103,8 @@ export function TimerCard({ label, text, time, progress, ending = false, more, e
         <span className="tk-rest-bar" aria-hidden="true"><span style={{ width: `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%` }} /></span>
       )}
       <div className="tk-timer-actions">
-        <button type="button" className="secondary" onClick={more.onClick}>{more.label}</button>
-        <button type="button" className="secondary" onClick={end.onClick}>{end.label}</button>
+        <button type="button" className="secondary" aria-label={more.name} onClick={more.onClick}>{more.label}</button>
+        <button type="button" className="secondary" aria-label={end.name} onClick={end.onClick}>{end.label}</button>
       </div>
     </div>
   );
@@ -146,10 +147,10 @@ export function Tag({ children }: { children: ReactNode }) {
  * `place="own"` puts Bo where his pose belongs. `pose` undefined there means the day is not known yet: Bo appears only once it
  * is, and keeps that first pose and place for this opening. A fixed place shows `poseIn(place, pose)`.
  */
-export function BoBubble({ children, actions, pose, portrait = 'full', place, foot, still }: { still?: boolean; children: ReactNode; actions?: ReactNode; foot?: ReactNode; pose?: PandaGesture | null; portrait?: 'full' | 'mini' | 'none'; place?: BoPlace | 'own' }) {
+export function BoBubble({ children, actions, pose, portrait = 'full', place, foot, more, still }: { still?: boolean; more?: ReactNode; children: ReactNode; actions?: ReactNode; foot?: ReactNode; pose?: PandaGesture | null; portrait?: 'full' | 'mini' | 'none'; place?: BoPlace | 'own' }) {
   const [first, setFirst] = useState<PandaGesture | null | undefined>(pose);
   useEffect(() => { if (first === undefined && pose !== undefined) setFirst(pose); }, [first, pose]);
-  if (portrait === 'none') return <div className="tk-bo"><Bubble actions={actions} foot={foot} tail="none">{children}</Bubble></div>;
+  if (portrait === 'none') return <div className="tk-bo"><Bubble actions={actions} foot={foot} more={more} tail="none">{children}</Bubble></div>;
   const own = place === 'own';
   const waiting = own && portrait !== 'mini' && first === undefined;
   const where: BoPlace | undefined = portrait === 'mini' || !place ? undefined : own ? placeOf(first) : place;
@@ -157,7 +158,7 @@ export function BoBubble({ children, actions, pose, portrait = 'full', place, fo
   return (
     <div className={`tk-bo ${portrait}`}>
       <span className="tk-bo-portrait">{waiting ? null : where ? <BoScene place={where}>{bo}</BoScene> : bo}</span>
-      <Bubble actions={actions} foot={foot}>{children}</Bubble>
+      <Bubble actions={actions} foot={foot} more={more}>{children}</Bubble>
     </div>
   );
 }

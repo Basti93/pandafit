@@ -111,14 +111,13 @@ describe('the frame of the running workout', () => {
     expect(groups[0]!.textContent).toContain('bei Rudern?');
   });
 
-  it('the head says how long it runs; the progress card says what is done and opens Geschafft', async () => {
+  it('the head says how long it runs and which exercise is on; the line below says what is done and opens Geschafft', async () => {
     const { port } = fakePort([rec(benchDone())]);
     render(<WorkoutScreen port={port} {...ids} />);
     await resume();
     expect(screen.getByRole('heading', { level: 1, name: 'Zuhause' })).toBeTruthy();
-    expect(screen.getByRole('timer', { name: 'Trainingsdauer' }).textContent).toBe('Läuft seit 1 Min');
-    const prog = screen.getByRole('region', { name: 'Dein Training' });
-    expect(within(prog).getByText('Übung 2 von 2')).toBeTruthy();
+    expect(screen.getByRole('timer', { name: 'Trainingsdauer' }).parentElement!.textContent).toBe('Übung 2 von 2, läuft seit 1 Min');
+    const prog = screen.getByRole('group', { name: 'Dein Training' });
     const doneLink = within(prog).getByRole('button', { name: 'Bankdrücken hast du schon geschafft.' });
     expect(doneLink.getAttribute('aria-haspopup')).toBe('dialog');
     fireEvent.click(doneLink);
@@ -128,7 +127,7 @@ describe('the frame of the running workout', () => {
     expect(screen.getByRole('region', { name: 'Bankdrücken' })).toBeTruthy();
     // the head menu has no "Läuft seit" line any more
     fireEvent.click(screen.getByRole('button', { name: 'Mehr zum Training' }));
-    expect(within(screen.getByRole('dialog', { name: 'Training' })).queryByText(/Läuft seit/)).toBeNull();
+    expect(within(screen.getByRole('dialog', { name: 'Training' })).queryByText(/läuft seit/i)).toBeNull();
   });
 
   it('die Pause endet nur mit dem Knopf', async () => {
@@ -137,10 +136,10 @@ describe('the frame of the running workout', () => {
     render(<WorkoutScreen port={port} {...ids} />);
     await resume();
     const bar = screen.getByRole('timer', { name: 'Satzpause' });
-    expect(bar.textContent).toContain('Pause, noch 1:00');
+    expect(bar.textContent).toContain('Pause 1:00');
     fireEvent.click(within(bar).getByRole('button', { name: '30 s mehr' }));
     await waitFor(() => expect((bodyOf(map, 'workout:open1') as unknown as { rest: { durationS: number } }).rest.durationS).toBe(120));
-    fireEvent.click(within(bar).getByText(/noch/)); // the time text ends nothing
+    fireEvent.click(within(bar).getByText('1:30')); // the time text ends nothing
     expect(screen.getByRole('timer', { name: 'Satzpause' })).toBeTruthy();
     fireEvent.click(within(screen.getByRole('timer', { name: 'Satzpause' })).getByRole('button', { name: 'Pause beenden' }));
     await waitFor(() => expect(screen.queryByRole('timer', { name: 'Satzpause' })).toBeNull());
@@ -168,15 +167,15 @@ describe('the frame of the running workout', () => {
       const { port } = fakePort([rec(w)]);
       render(<WorkoutScreen port={port} newId={ids.newId} now={() => t} />);
       await resume();
-      expect(screen.getByRole('timer', { name: 'Satzpause' }).textContent).toContain('noch 1:00');
+      expect(screen.getByRole('timer', { name: 'Satzpause' }).textContent).toContain('Pause 1:00');
       t += 10_000;
       act(() => { vi.advanceTimersByTime(1000); });
-      expect(screen.getByRole('timer', { name: 'Satzpause' }).textContent).toContain('noch 0:50');
+      expect(screen.getByRole('timer', { name: 'Satzpause' }).textContent).toContain('Pause 0:50');
       t += 45_000; // 5 s left: the calm "nearly over" state
       act(() => { vi.advanceTimersByTime(1000); });
       const ending = screen.getByRole('timer', { name: 'Satzpause' });
       expect(ending.getAttribute('data-ending')).toBe('true');
-      expect(ending.textContent).toContain('Gleich geht’s weiter, noch 0:05');
+      expect(ending.textContent).toContain('Gleich weiter 0:05');
       t += 15_000;
       act(() => { vi.advanceTimersByTime(1000); });
       expect(screen.queryByRole('timer', { name: 'Satzpause' })).toBeNull();
@@ -212,7 +211,7 @@ describe('the frame of the running workout', () => {
     expect(within(summary).getByText('Gespeichert')).toBeTruthy();
     expect(within(summary).getByRole('heading', { name: 'Zuhause' })).toBeTruthy();
     expect(within(summary).getByText('1 Übung in 2 Minuten.')).toBeTruthy();
-    expect(within(summary).getByRole('button', { name: 'Schließen' }).className).toContain('primary');
+    expect(within(summary).getByRole('button', { name: 'Schließen' }).className).toContain('secondary');
     const line = finisherLine({ cardio: true, stretch: true, reason: null });
     expect(document.querySelector('.tk-bo')!.textContent).toContain(line);
     expect(screen.queryByRole('region', { name: 'Zum Abschluss' })).toBeNull();

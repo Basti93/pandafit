@@ -293,8 +293,8 @@
 .tk-livehead-mid .tk-title { margin: 0; font-size: var(--text-xl); overflow-wrap: anywhere; }
 .tk-livehead-mid p { margin: 0; font-size: var(--text-s); }
 .tk-livepause { position: sticky; top: calc(env(safe-area-inset-top, 0px) + var(--space-2)); z-index: 4; }
-.tk-liveprog { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
-.tk-liveprog .tk-kicker { margin: 0; }
+.tk-liveprog { display: flex; flex-direction: column; }
+.tk-liveprog .tk-band { height: 6px; }
 .tk-liveend { display: flex; flex-direction: column; margin-top: var(--space-2); }
 .tk-live .tk-menu { padding: 0 0 var(--space-1); background: var(--card); border-radius: var(--radius-m); padding: var(--space-1) .8rem; }
 .tk-live .tk-menu .tk-rowitem:first-child { border-top: 0; }
@@ -492,6 +492,9 @@
 .tk-bubble-tail { position: absolute; left: -7px; top: 1.25rem; width: 12px; height: 12px; background: var(--card); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); transform: rotate(45deg); }
 .tk-bubble-text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .tk-bubble-text p { margin: 0; }
+/* The way to Bo's other messages: a quiet row at the end of his bubble. */
+.tk-screen button.tk-bomore { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: var(--space-1) 0 0; background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; color: var(--text); font-weight: 700; text-align: left; }
+.tk-screen button.tk-other { align-self: center; }
 .tk-bubble-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 /* Each button keeps icon and label on one line; when two do not fit side by side they stack, each full width. */
 .tk-screen .tk-bubble-actions > button { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); padding-inline: var(--space-3); white-space: nowrap; }
@@ -543,16 +546,16 @@
 }
 .tk-stand { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .tk-stand-marks { display: flex; gap: var(--space-2); flex: none; }
-/* The one timer card (kit TimerCard): accent panel, small label, big time, thin bar, two 44 px buttons in a row. */
-.tk-timercard { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-card); background: color-mix(in srgb, var(--accent) 22%, var(--card)); border: 2px solid var(--accent); box-shadow: 0 6px 18px var(--shadow-lift); }
+/* The one timer card (kit TimerCard): accent panel, small label over a big time, two 44 px buttons beside it, thin bar below. */
+.tk-timercard { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-card); background: color-mix(in srgb, var(--accent) 22%, var(--card)); border: 2px solid var(--accent); box-shadow: 0 6px 18px var(--shadow-lift); }
 .tk-timercard[data-ending="true"] { background: color-mix(in srgb, var(--good) 24%, var(--card)); border-color: var(--good); }
-.tk-timer-actions { display: flex; gap: var(--space-2); flex: 1 1 100%; justify-content: stretch; }
-.tk-timer-actions > button.secondary { flex: 1 1 0; min-height: 44px; min-width: 44px; }
-.tk-screen .tk-rest-main { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 0; padding: 0; color: var(--text); text-align: center; font-variant-numeric: tabular-nums; }
+.tk-timer-actions { display: flex; gap: var(--space-2); flex: none; }
+.tk-screen .tk-timer-actions > button.secondary { width: auto; padding-inline: var(--space-3); white-space: nowrap; min-height: 44px; min-width: 44px; }
+.tk-screen .tk-rest-main { flex: 1 1 5rem; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0; padding: 0; color: var(--text); font-variant-numeric: tabular-nums; }
 .tk-rest-label { font-size: var(--text-s); font-weight: 700; color: var(--muted); }
-.tk-rest-time { font-family: var(--font-data); font-size: 3rem /* display size: 3x body */; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; color: var(--text); }
+.tk-rest-time { font-family: var(--font-data); font-size: 2.5rem /* display size */; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; color: var(--text); }
 .tk-timercard[data-ending="true"] .tk-rest-time { color: var(--good-text); }
-.tk-rest-bar { flex: 1 1 100%; display: block; height: .4rem; border-radius: var(--radius-pill); background: var(--card-soft); overflow: hidden; }
+.tk-rest-bar { order: 1; flex: 1 1 100%; display: block; height: .4rem; border-radius: var(--radius-pill); background: var(--card-soft); overflow: hidden; }
 .tk-rest-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 .tk-timercard[data-ending="true"] .tk-rest-bar > span { background: var(--good); }
 /* The one part bar (kit Band): parts as wide as their share, filled in the accent. */
@@ -622,6 +625,9 @@
 .tk-datehead { min-height: 2.75rem; display: flex; align-items: center; padding-right: 3.4rem; }
 .tk-dateline { margin: 0; font-size: var(--text-s); font-weight: 700; color: var(--muted); }
 .tk-rowcards { display: flex; flex-direction: column; gap: var(--space-2); }
+/* Rows of one card: a thin line between them instead of a frame each. */
+.tk-rowcards.inside { gap: 0; }
+.tk-rowcards.inside > * + * { border-top: 1px solid var(--line); }
 /* Dojo 4 kit: pictures in cards, the head card, icon rows, a pressed round button, a link as a secondary button. */
 .tk-meal { flex: none; display: block; }
 .tk-meal.small { width: 100%; height: 100%; } /* tiles only: inside .tk-rowcard-tile it is 40 px (below) */

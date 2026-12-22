@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { dateKey } from '../../shared/day-rating';
 import { answerFor, suggestHabit } from '../../shared/gym/habits';
 import type { LoggedWorkout } from '../../shared/records';
@@ -11,13 +11,8 @@ import { useCatalog, useExcluded, useGoal, usePortRecords } from './hooks';
 
 const TAKEN = { new: 'Die Routine ist gespeichert. Du findest sie bei deinen Routinen.', adjust: 'Deine Routine ist angepasst.', wish: 'Bo weiß jetzt Bescheid. Du findest den Wunsch bei deinen Regeln.' };
 
-/**
- * In the summary of a finished workout: at most one question about a habit, then what was answered. The state lives in the
- * `habit` record, so a reload or a second device shows the same. Nothing here holds up the workout; it works offline.
- */
-export function HabitCard({ port, workout, now }: { port: TrackingPort; workout: LoggedWorkout; now: () => number }) {
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+/** The question about a habit of this workout, or what was answered; both empty while the records load or without one. */
+export function useHabit(port: TrackingPort, workout: LoggedWorkout | null, now: () => number) {
   const workouts = usePortRecords(port, 'workout').records;
   const routines = usePortRecords(port, 'routine').all;
   const rules = usePortRecords(port, 'rule').all;
@@ -28,10 +23,21 @@ export function HabitCard({ port, workout, now }: { port: TrackingPort; workout:
   const excluded = useExcluded(port);
   const goal = useGoal(port, now());
   const today = dateKey(now());
-  const answered = answerFor(habits ?? [], workout.id);
-  const suggestion = useMemo(() => (workouts && routines && rules && habits && blocks && complaints
+  const answered = workout ? answerFor(habits ?? [], workout.id) : null;
+  const suggestion = useMemo(() => (workout && workouts && routines && rules && habits && blocks && complaints
     ? suggestHabit({ workout, workouts: workouts.map((r) => bodyOf('workout', r)), routines, rules, habits, blocks, complaints, catalog, excluded, experience: goal.experience, today })
     : null), [workout, workouts, routines, rules, habits, blocks, complaints, catalog, excluded, goal.experience, today]);
+  return { answered, suggestion };
+}
+
+/**
+ * In the summary of a finished workout: at most one question about a habit, then what was answered. The state lives in the
+ * `habit` record, so a reload or a second device shows the same. Nothing here holds up the workout; it works offline.
+ */
+export function HabitCard({ port, workout, now, more }: { more?: ReactNode; port: TrackingPort; workout: LoggedWorkout; now: () => number }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { answered, suggestion } = useHabit(port, workout, now);
   if (!answered && !suggestion) return null;
 
   const run = async (act: () => Promise<HabitResult | void>) => {
@@ -44,8 +50,7 @@ export function HabitCard({ port, workout, now }: { port: TrackingPort; workout:
   const state = answered?.body.state;
   return (
     <section className="tk-feedback" aria-label="Aus deinen Gewohnheiten">
-      <p className="tk-kicker">Aus deinen Gewohnheiten</p>
-      <BoBubble portrait="mini" actions={!answered ? (
+      <BoBubble portrait="mini" more={more} actions={!answered ? (
         <>
           <button type="button" className="primary" disabled={busy} onClick={() => void run(() => takeHabit(port, suggestion!, workout.id, now()))}>{TAKE}</button>
           <button type="button" className="secondary" disabled={busy} onClick={() => void run(() => declineHabit(port, suggestion!, workout.id, now()))}>{DECLINE}</button>

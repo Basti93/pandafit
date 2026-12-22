@@ -13,6 +13,19 @@ const RUN_KIND: Record<string, string> = { easy: 'locker', long: 'lang', test: '
 /** Today's sport from the week plan, or null without a plan for today. */
 export const todayPlan = (weekplans: TrackedRecord[] | null, nowMs: number): PlanDay | null => planFor(weekplans ?? [], dateKeyOf(nowMs));
 
+/** The day "Jetzt dran" shows: the advice whenever it is not the plan day unchanged, else the plan. */
+function shownDay(a: Advice | undefined, planned: PlanDay | null, date: string): { today: PlanDay | null; deviates: boolean; useAdvice: boolean } {
+  const deviates = a !== undefined && (a.frame.mode === 'spontaneous' || (planned !== null && !a.advice.fromPlan));
+  const useAdvice = a !== undefined && (deviates || planned === null);
+  const today: PlanDay | null = a && useAdvice ? { date, sport: a.advice.sport, hardness: a.advice.hardness, fixed: false, ...(a.advice.also ? { also: a.advice.also } : {}) } : planned;
+  return { today, deviates, useAdvice };
+}
+/** Whether "Jetzt dran" offers the strength plan right now: only then its questions are asked. */
+export const strengthNow = (a: Advice, planned: PlanDay | null, date: string): boolean => {
+  const { today } = shownDay(a, planned, date);
+  return !a.advice.done && today !== null && hasSport(today, 'gym');
+};
+
 /** The strength plan of the day: its name, one line about it, notes, and the ways to it. */
 export type GymPart = { name: string | null; line: string | null; notes?: ReactNode; start: () => void; view?: () => void };
 type Props = {
@@ -40,13 +53,13 @@ function Connected({ port, ...props }: Props & { port: TrackingPort }) {
   return <View {...props} a={a} />;
 }
 
-/** "Etwas anderes heute?": a button under the card; it opens a small sheet with the minute chips for today. */
+/** "Etwas anderes heute?": a quiet link under the card; it opens a small sheet with the minute chips for today. */
 function Other({ a, date, onMove }: { a?: Advice; date: string; onMove?: () => void }) {
   const [open, setOpen] = useState(false);
   if (!a) return null;
   return (
     <>
-      <button type="button" className="secondary tk-other" aria-haspopup="dialog" onClick={() => setOpen(true)}>Etwas anderes heute?</button>
+      <button type="button" className="link muted tk-other" aria-haspopup="dialog" onClick={() => setOpen(true)}>Etwas anderes heute?</button>
       {open && (
         <Sheet size="small" title="Etwas anderes heute?" onClose={() => setOpen(false)}>
           <p className="muted">Bo schlägt dir dann etwas für diese Zeit vor.</p>
@@ -64,10 +77,7 @@ function View({ weekplans, runs, nowMs, gym, onRun, bike, extra, onMove, a }: Pr
   const more = (notes?: ReactNode) => <>{notes}{extra}<Other a={a} date={date} onMove={planned && planned.sport !== 'rest' ? onMove : undefined} /></>;
   if (a?.advice.done) return <MainCard kicker="Heute erledigt" title="Gut gemacht" text="Du hast heute schon trainiert." label="Heute" more={more()} />;
   // The advice is the headline whenever it is not the plan day unchanged; the plan day is then one muted line.
-  const deviates = a !== undefined && (a.frame.mode === 'spontaneous' || (planned !== null && !a.advice.fromPlan));
-  const adviceDay: PlanDay | null = a ? { date, sport: a.advice.sport, hardness: a.advice.hardness, fixed: false, ...(a.advice.also ? { also: a.advice.also } : {}) } : null;
-  const useAdvice = a !== undefined && (deviates || planned === null);
-  const today: PlanDay | null = useAdvice ? adviceDay : planned;
+  const { today, deviates, useAdvice } = shownDay(a, planned, date);
   if (!today) return null;
   const spontaneous = a?.frame.mode === 'spontaneous';
   const isGym = hasSport(today, 'gym');

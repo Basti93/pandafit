@@ -1,11 +1,11 @@
 import { bodyOf } from '../../shared/record-bodies';
 import { useEffect, useMemo, useState } from 'react';
 import { readStats, STATS_ID } from '../../shared/stats';
-import { WorkoutSummary, pendingSummary, setPendingSummary } from '../../tracking/ui/WorkoutSummary';
+import { WorkoutSummary, pendingSummary, summaryLine, setPendingSummary } from '../../tracking/ui/WorkoutSummary';
 import { dayMonthLongOfKey, localDayKey, timeLabel, weekdayOfKey } from '../../shared/dates';
 import { addDays, planFor } from '../../shared/week-plan';
 import { bikeOf } from '../../tracking/ui';
-import { TodayCard, todayPlan, type GymPart } from '../../tracking/ui/TodayCard';
+import { TodayCard, strengthNow, todayPlan, type GymPart } from '../../tracking/ui/TodayCard';
 import { DaySheet } from '../../tracking/ui/DaySheet';
 import { useOpenProposals } from '../../tracking/ui/proposals';
 import { useWeekDays } from '../../tracking/ui/week-days';
@@ -24,13 +24,14 @@ import { planKeyOf, readDraft } from '../../tracking/plan-draft';
 import { mobilityToShow, planIsStale, readPlan } from '../logic';
 import { DayMeals } from '../MealsScreen';
 import type { MealAt } from '../essen/meals-view';
+import { BoMessages, type BoMessage } from '../today/BoMessages';
 import { CoachLine } from '../today/CoachLine';
 import { dayClip } from '../../tracking/ui/panda-day';
 import { dayLine } from '../../shared/day-text';
 import { ridesOf } from '../../tracking/ui/bike-view';
 import { lastFeedback } from '../../tracking/ui/last-feedback';
-import { HabitCard } from '../../tracking/ui/HabitCard';
-import { ComplaintCard } from '../../tracking/ui/ComplaintCard';
+import { HabitCard, useHabit } from '../../tracking/ui/HabitCard';
+import { ComplaintCard, silentComplaint } from '../../tracking/ui/ComplaintCard';
 
 const readClosed = (storage: { getItem(k: string): string | null }, key: string): string[] => {
   try { const v: unknown = JSON.parse(storage.getItem(key) ?? '[]'); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; } catch { return []; }
@@ -123,17 +124,6 @@ export function Heute({ goTraining, goRun, goBike, goCoach, goQuestion, skipQues
       <>
         {adjusted && <p className="muted">Angepasst</p>}
         {planIsStale(p.atMs, now) && <p className="muted">Der Plan ist schon etwas älter. Bo macht einen neuen, sobald er dazu kommt.</p>}
-        {openQuestions.length > 0 && (
-          <div role="group" aria-label="Fragen von Bo">
-            {openQuestions.map((q) => (
-              <BoBubble key={q} portrait="mini" actions={<>
-                <button type="button" className="secondary" aria-label={`Antworten: ${q}`} onClick={() => (goQuestion ?? goCoach)(q)}>Antworten</button>
-                <button type="button" className="link muted" aria-label={`Überspringen: ${q}`} onClick={() => skip(q)}>Überspringen</button>
-              </>}>{q}</BoBubble>
-            ))}
-          </div>
-        )}
-        {skipFailed && <p role="alert" className="tk-note">Das ging gerade nicht. Versuch es gleich nochmal.</p>}
         {exercises === 0 && p.reason && <p className="muted">{p.reason}</p>}
       </>
     ),
@@ -159,6 +149,36 @@ export function Heute({ goTraining, goRun, goBike, goCoach, goQuestion, skipQues
   const dayReady = weekplans !== null && workouts !== null && activities !== null && mobility !== null && plans !== null && complaints !== null;
   const setup = !open && weekplans !== null && plans !== null && !today && !planning && !p;
 
+  // Everything Bo has to say, the most pressing first: what waits for an answer, then the sentence of the day, then what is only to read.
+  const habit = useHabit(port, open ? null : summary, env.now);
+  const doneItems = mergedActivities(activities, workouts).items;
+  const complaintsNow = complaintsOpenIn(complaints);
+  const afterLine = summary && !open ? summaryLine({ workout: summary, nowMs: now, today, activities: doneItems, complaintsOpen: complaintsNow }) : null;
+  const asksPlan = !open && !summary && !finisher && !setup && strengthNow(week.frame, today, dayKey);
+  const messages: BoMessage[] = [];
+  if (summary && !open && (habit.answered || habit.suggestion)) messages.push({ key: `habit-${summary.id}`, show: (more) => <HabitCard port={port} workout={summary} now={env.now} more={more} /> });
+  // Not beside a running workout: there is one thing to do then.
+  if (!open && workouts !== null && silentComplaint(complaints ?? [], now)) messages.push({ key: 'complaint', show: (more) => <ComplaintCard port={port} now={env.now} records={complaints ?? []} more={more} /> });
+  if (asksPlan) for (const q of openQuestions) messages.push({ key: `question-${q}`, show: (more) => (
+    <div role="group" aria-label="Frage von Bo">
+      <BoBubble portrait="mini" more={more} actions={<>
+        <button type="button" className="secondary" aria-label={`Antworten: ${q}`} onClick={() => (goQuestion ?? goCoach)(q)}>Antworten</button>
+        <button type="button" className="link muted" aria-label={`Überspringen: ${q}`} onClick={() => skip(q)}>Überspringen</button>
+      </>}>{q}</BoBubble>
+    </div>
+  ) });
+  messages.push({ key: 'day', show: (more) => (
+    <CoachLine still={!!open} text={dayLine(daytexts, account, dayKey).text} onAsk={goCoach} onProposal={proposals.length > 0 ? goCoach : undefined} more={more}
+      pose={dayReady ? dayClip({ today, dateKey: dayKey, mobility: !!session, finisher: !!finisher, open: !!open, offset: 0 }) ?? 'greet' : undefined} />
+  ) });
+  if (afterLine) messages.push({ key: 'after', show: (more) => <BoBubble portrait="mini" more={more}>{afterLine}</BoBubble> });
+  if (feedback && !closedFeedback.includes(feedback.id)) messages.push({ key: 'feedback', show: (more) => (
+    <section aria-label="Zu deinem letzten Training" className="tk-feedback">
+      <p className="tk-kicker">Zu deinem letzten Training</p>
+      <BoBubble portrait="mini" more={more} actions={<button type="button" className="link muted" onClick={() => closeFeedback(feedback.id)}>Schließen</button>}>{feedback.text}</BoBubble>
+    </section>
+  ) });
+
   return (
     <div className="tk-screen tk-heute">
       <header className="tk-datehead">
@@ -166,20 +186,12 @@ export function Heute({ goTraining, goRun, goBike, goCoach, goQuestion, skipQues
         <p className="tk-dateline">{weekdayOfKey(dayKey)}, {dayMonthLongOfKey(dayKey)}</p>
       </header>
       {week.loaded && <WeekPath days={week.path} kicker="Dein Weg diese Woche" count={week.count} onPick={setSheetDate} />}
-      <CoachLine still={!!open} text={dayLine(daytexts, account, dayKey).text} onAsk={goCoach} onProposal={proposals.length > 0 ? goCoach : undefined}
-        pose={dayReady ? dayClip({ today, dateKey: dayKey, mobility: !!session, finisher: !!finisher, open: !!open, offset: 0 }) ?? 'greet' : undefined} />
-      {feedback && !closedFeedback.includes(feedback.id) && (
-        <section aria-label="Zu deinem letzten Training" className="tk-feedback">
-          <p className="tk-kicker">Zu deinem letzten Training</p>
-          <BoBubble portrait="mini" actions={<button type="button" className="link muted" onClick={() => closeFeedback(feedback.id)}>Schließen</button>}>{feedback.text}</BoBubble>
-        </section>
-      )}
       {/* One "Jetzt dran": an open workout, then the summary of the one just ended, then the finish card, then the day of the plan. */}
       {open ? (
         <MainCard kicker="Läuft noch" title={bodyOf('workout', open).title} text={`Seit ${sinceText(bodyOf('workout', open).startMs, now)}`} label="Training läuft noch"
           primary={{ label: 'Weitermachen', onClick: () => goTraining('resume') }} more={mobilityRow} />
       ) : summary ? (
-        <><WorkoutSummary workout={summary} next={nextSteps} onDone={closeSummary} nowMs={now} today={today} activities={mergedActivities(activities, workouts).items} complaintsOpen={complaintsOpenIn(complaints)} extra={mobilityRow} habit={<HabitCard key={summary.id} port={port} workout={summary} now={env.now} />} /><GarminWorkoutUploadFor workout={summary} /></>
+        <><WorkoutSummary workout={summary} next={nextSteps} onDone={closeSummary} nowMs={now} today={today} activities={doneItems} complaintsOpen={complaintsNow} extra={mobilityRow} bo={false} /><GarminWorkoutUploadFor workout={summary} /></>
       ) : finisher ? <><Finisher f={finisher} mobility={mobilityRow} /><GarminWorkoutUploadFor workout={finished} /></>
         : setup ? (
           <MainCard kicker="Jetzt dran" title="Dein Plan" label="Was Pandafit planen kann"
@@ -187,8 +199,8 @@ export function Heute({ goTraining, goRun, goBike, goCoach, goQuestion, skipQues
             primary={{ label: 'Woche planen', onClick: goCoach }} secondary={{ label: 'Im Profil auswählen', onClick: goProfile }} more={mobilityRow} />
         ) : <TodayCard port={port} weekplans={weekplans} runs={runs} nowMs={now} gym={gym} onRun={goRun} bike={bike} extra={mobilityRow}
           onMove={week.spontaneous || dayDone(dayKey, mergedActivities(activities, workouts), mobility) ? undefined : () => setSheetDate(dayKey)} />}
-      {/* Not beside a running workout: there is one thing to do then. */}
-      {!open && workouts !== null && <ComplaintCard port={port} now={env.now} records={complaints ?? []} />}
+      {skipFailed && <p role="alert" className="tk-note">Das ging gerade nicht. Versuch es gleich nochmal.</p>}
+      <BoMessages messages={messages} />
       {meals && goMeal && <DayMeals port={port} now={env.now} onOpen={goMeal} />}
       {tomorrowPlan && <RowCard icon={SPORT_ICON[tomorrowPlan.sport]} kicker="Morgen" title={planDayLabel(tomorrowPlan)} onClick={openTomorrow} />}
       {sheetDate && <DaySheet port={port} date={sheetDate} now={env.now} spontaneous={week.spontaneous} onClose={() => setSheetDate(null)} />}

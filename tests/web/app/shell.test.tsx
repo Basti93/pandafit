@@ -177,7 +177,8 @@ describe('web app', () => {
     const card = await screen.findByRole('region', { name: 'Zusammenfassung' });
     expect(within(card).getByText('Gespeichert')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Heute' })).toBeTruthy();
-    expect([...document.querySelectorAll('.tk-bo')].at(-1)!.textContent).toMatch(/Dehn/); // the finisher proposal
+    fireEvent.click(screen.getByRole('button', { name: /^Noch \d Nachricht/ }));
+    expect([...document.querySelectorAll('.tk-heute .tk-bo')].at(1)!.textContent).toMatch(/Dehn/); // the finisher proposal
     expect(screen.queryByRole('button', { name: 'Fertig' })).toBeNull();
     fireEvent.click(within(card).getByRole('button', { name: 'Schließen' }));
     expect(screen.queryByRole('region', { name: 'Zusammenfassung' })).toBeNull();
