@@ -5,7 +5,7 @@ import type { TrackingPort } from '../ports';
 import { doneDays, mergedActivities, type DayRow } from './done-days';
 import { useTodayAdvice } from './frame-hooks';
 import { usePortRecords } from './hooks';
-import { runView } from './run-view';
+import { weekRuns } from './run-view';
 import { weekCount, weekCountText, weekPathOf, type PathDay } from './week-path';
 
 /**
@@ -32,7 +32,7 @@ export function useWeekDays(port: TrackingPort, nowMs: number): {
   const current = planOfWeek(plans ?? [], monday);
   const next = planOfWeek(plans ?? [], addDays(monday, 7));
   // The run coach's runs sit on their days; without a week plan they are listed on their own.
-  const runs = runView(runRecords ?? [], nowMs).week?.runs ?? [];
+  const runs = weekRuns(runRecords ?? [], plans ?? [], nowMs);
   const dates = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   // Without a week plan (or in Spontan) the week still shows Monday to today, from what was done.
   const spontaneous = frame.frame.mode === 'spontaneous';

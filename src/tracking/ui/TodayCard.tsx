@@ -6,7 +6,7 @@ import { planDayLabel } from './plan-text';
 import type { TrackingPort } from '../ports';
 import { TodayOnly } from './FrameControls';
 import { useTodayAdvice } from './frame-hooks';
-import { dateKeyOf, runView } from './run-view';
+import { dateKeyOf, weekRuns } from './run-view';
 import { MainCard, Sheet } from './kit';
 
 const RUN_KIND: Record<string, string> = { easy: 'locker', long: 'lang', test: 'Test' };
@@ -21,6 +21,8 @@ type Props = {
   bike?: { line: string | null; view: () => void };
   /** Quiet extras at the end of the card, e.g. the mobility offer. */
   extra?: ReactNode;
+  /** The way to move today or make it a rest day. Only with a plan for today that is still open. */
+  onMove?: () => void;
 };
 type Advice = ReturnType<typeof useTodayAdvice>;
 
@@ -39,7 +41,7 @@ function Connected({ port, ...props }: Props & { port: TrackingPort }) {
 }
 
 /** "Etwas anderes heute?": a button under the card; it opens a small sheet with the minute chips for today. */
-function Other({ a, date }: { a?: Advice; date: string }) {
+function Other({ a, date, onMove }: { a?: Advice; date: string; onMove?: () => void }) {
   const [open, setOpen] = useState(false);
   if (!a) return null;
   return (
@@ -49,16 +51,17 @@ function Other({ a, date }: { a?: Advice; date: string }) {
         <Sheet size="small" title="Etwas anderes heute?" onClose={() => setOpen(false)}>
           <p className="muted">Bo schlägt dir dann etwas für diese Zeit vor.</p>
           <TodayOnly frame={a.frame} date={date} onChange={(m) => { setOpen(false); void a.setToday(m).catch(() => {}); }} />
+          {onMove && <button type="button" className="secondary" onClick={() => { setOpen(false); onMove(); }}>Verschieben oder Ruhetag machen</button>}
         </Sheet>
       )}
     </>
   );
 }
 
-function View({ weekplans, runs, nowMs, gym, onRun, bike, extra, a }: Props & { a?: Advice }) {
+function View({ weekplans, runs, nowMs, gym, onRun, bike, extra, onMove, a }: Props & { a?: Advice }) {
   const date = dateKeyOf(nowMs);
   const planned = todayPlan(weekplans, nowMs);
-  const more = (notes?: ReactNode) => <>{notes}{extra}<Other a={a} date={date} /></>;
+  const more = (notes?: ReactNode) => <>{notes}{extra}<Other a={a} date={date} onMove={planned && planned.sport !== 'rest' ? onMove : undefined} /></>;
   if (a?.advice.done) return <MainCard kicker="Heute erledigt" title="Gut gemacht" text="Du hast heute schon trainiert." label="Heute" more={more()} />;
   // The advice is the headline whenever it is not the plan day unchanged; the plan day is then one muted line.
   const deviates = a !== undefined && (a.frame.mode === 'spontaneous' || (planned !== null && !a.advice.fromPlan));
@@ -68,7 +71,7 @@ function View({ weekplans, runs, nowMs, gym, onRun, bike, extra, a }: Props & { 
   if (!today) return null;
   const spontaneous = a?.frame.mode === 'spontaneous';
   const isGym = hasSport(today, 'gym');
-  const run = hasSport(today, 'run') ? runView(runs ?? [], nowMs).week?.runs.find((r) => r.date === today.date) ?? null : null;
+  const run = hasSport(today, 'run') ? weekRuns(runs ?? [], weekplans ?? [], nowMs).find((r) => r.date === today.date) ?? null : null;
   // A run alone says what it is: "Laufen, 50 Min".
   const runAlone = today.sport === 'run' && !today.also && run !== null;
   const gymName = isGym ? gym?.name ?? null : null;

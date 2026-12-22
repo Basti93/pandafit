@@ -257,6 +257,9 @@
 .tk-changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .4rem; font-size: var(--text-m); }
 .tk-histline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
 .tk-histline button.link { padding: var(--space-1) 0; }
+.tk-daymove { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.tk-daymove button { flex: 1 1 10rem; min-height: 44px; }
+.tk-daytargets { display: flex; flex-direction: column; gap: var(--space-2); }
 .tk-sheet .tk-chat { gap: var(--space-3); flex: 1; }
 .tk-pins { display: flex; flex-direction: column; gap: var(--space-2); max-height: 40vh; overflow-y: auto; }
 .tk-pin p { margin: 0; }
