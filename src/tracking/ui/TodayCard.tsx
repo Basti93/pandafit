@@ -6,7 +6,7 @@ import { planDayLabel } from './plan-text';
 import type { TrackingPort } from '../ports';
 import { TodayOnly } from './FrameControls';
 import { useTodayAdvice } from './frame-hooks';
-import { dateKeyOf, runView } from './run-view';
+import { dateKeyOf, weekRuns } from './run-view';
 import { MainCard, Sheet } from './kit';
 
 const RUN_KIND: Record<string, string> = { easy: 'locker', long: 'lang', test: 'Test' };
@@ -71,7 +71,7 @@ function View({ weekplans, runs, nowMs, gym, onRun, bike, extra, onMove, a }: Pr
   if (!today) return null;
   const spontaneous = a?.frame.mode === 'spontaneous';
   const isGym = hasSport(today, 'gym');
-  const run = hasSport(today, 'run') ? runView(runs ?? [], nowMs).week?.runs.find((r) => r.date === today.date) ?? null : null;
+  const run = hasSport(today, 'run') ? weekRuns(runs ?? [], weekplans ?? [], nowMs).find((r) => r.date === today.date) ?? null : null;
   // A run alone says what it is: "Laufen, 50 Min".
   const runAlone = today.sport === 'run' && !today.also && run !== null;
   const gymName = isGym ? gym?.name ?? null : null;

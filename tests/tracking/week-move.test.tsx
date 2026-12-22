@@ -10,6 +10,7 @@ import { openProposals, weekAnswer } from '../../src/tracking/ui/chat-open';
 import { chatThread } from '../../src/shared/chat';
 import { moveMarkOf, moveWeekDays, undoMove, MOVE_FAILED } from '../../src/tracking/week-move';
 import { takeWeekPlan, undoWeekPlan, weekUndoRefusal, TAKE_REFUSED, UNDO_REFUSED } from '../../src/tracking/week-take';
+import { weekRuns } from '../../src/tracking/ui/run-view';
 import { fakePort } from './fake-port';
 
 afterEach(cleanup);
@@ -33,6 +34,20 @@ describe('moveWeekDays', () => {
     expect(recordOf(map).updatedMs).toBe(NOW);
     expect(await undoMove(port, { weekStart: WEEK, atMs: NOW, now: NOW })).toEqual({ ok: true });
     expect(recordOf(map).body).toEqual(stored().body);
+  });
+  it('hides the run of a moved day until the run coach planned again, and shows it after the undo', async () => {
+    const { port, map } = fakePort([stored()]);
+    const run = (atMs: number): TrackedRecord => ({ kind: 'run', id: `week-${WEEK}`, updatedMs: atMs, deleted: false, body: {
+      type: 'week', week: WEEK, announce: true, atMs, phase: 1, source: 'rules', reason: 'r', note: null, garmin: null,
+      runs: [dates[4]!, dates[5]!].map((date) => ({ date, kind: 'easy', minutes: 30, hrCap: null, counts: 'c', note: null, fp: 'x', done: null })),
+    } });
+    const shown = (atMs: number) => weekRuns([run(atMs)], [recordOf(map)], NOW).map((r) => r.date);
+    expect(shown(NOW - 1)).toEqual([dates[4], dates[5]]);
+    await moveWeekDays(port, { weekStart: WEEK, move: swap, now: NOW });
+    expect(shown(NOW - 1)).toEqual([dates[5]]);
+    expect(shown(NOW + 1)).toEqual([dates[4], dates[5]]);
+    await undoMove(port, { weekStart: WEEK, atMs: NOW, now: NOW });
+    expect(shown(NOW - 1)).toEqual([dates[4], dates[5]]);
   });
   it('refuses without a plan', async () => {
     expect(await moveWeekDays(fakePort().port, { weekStart: WEEK, move: swap, now: NOW })).toEqual({ ok: false, reason: MOVE_FAILED });

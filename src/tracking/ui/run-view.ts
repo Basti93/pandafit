@@ -1,6 +1,8 @@
 import type { TrackedRecord } from '../../shared/records';
 import { weekOf } from '../../shared/meals';
 import { shortDateOfKey } from '../../shared/dates';
+import { mondayOf } from '../../shared/week-plan';
+import { moveMarkOf } from '../week-move';
 import { readRunBody, runIdType, type RunNumbers, type RunReviewBody, type RunSettingsBody, type RunStatusBody, type RunWeekBody } from '../../shared/run';
 
 export type RunView = { status: RunStatusBody | null; settings: RunSettingsBody | null; week: RunWeekBody | null; reviews: RunReviewBody[]; visible: boolean };
@@ -25,6 +27,19 @@ export function runView(records: TrackedRecord[], nowMs: number): RunView {
   const week = weeks.find((w) => w.week === current) ?? weeks.filter((w) => w.week > current).sort((a, b) => a.week.localeCompare(b.week))[0] ?? null;
   reviews.sort((a, b) => b.week.localeCompare(a.week));
   return { status, settings, week, reviews, visible: !!(status?.on || status?.suggest) };
+}
+
+/**
+ * The planned runs beside the week plan. A day moved by hand keeps no run from before the move: the run coach plans it
+ * again, and until then the week plan speaks for the day.
+ */
+export function weekRuns(records: TrackedRecord[], weekplans: TrackedRecord[], nowMs: number): RunWeekBody['runs'] {
+  const week = runView(records, nowMs).week;
+  if (!week) return [];
+  return week.runs.filter((r) => {
+    const mark = moveMarkOf(weekplans.find((w) => w.id === mondayOf(r.date)));
+    return !mark || week.atMs >= mark.atMs || !mark.dates.includes(r.date);
+  });
 }
 
 /** Writes follow the existing pattern: always above what is there, tombstones included. */

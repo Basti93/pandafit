@@ -9,7 +9,7 @@ import { DayMove } from './DayMove';
 import { usePortRecords } from './hooks';
 import { Sheet } from './kit';
 import { planDayLabel, runText } from './plan-text';
-import { runView } from './run-view';
+import { weekRuns } from './run-view';
 
 /** One day of the week path in a small sheet: what was done (today and before) or what is planned (today and later). No start button. In Spontan mode the plan rests: no plan here. */
 export function DaySheet({ port, date, now, spontaneous, onClose }: { port: TrackingPort; date: string; now: () => number; spontaneous: boolean; onClose: () => void }) {
@@ -42,7 +42,7 @@ export function DaySheet({ port, date, now, spontaneous, onClose }: { port: Trac
     return raw && d === today ? doneDays([d], today, [raw], merged)[0]!.plan : raw;
   };
   const plan = future ? planOn(date) : null;
-  const runs = future ? (runView(runRecords ?? [], nowMs).week?.runs ?? []).filter((r) => r.date === date) : [];
+  const runs = future ? weekRuns(runRecords ?? [], weekplans ?? [], nowMs).filter((r) => r.date === date) : [];
   // The strength plan of the plan record belongs to the first strength day from today on.
   const firstGym = future ? Array.from({ length: 14 }, (_, i) => addDays(today, i)).find((d) => { const p = planOn(d); return p !== null && hasSport(p, 'gym'); }) : undefined;
   const gym = firstGym === date && plan ? readPlan((plans ?? []).find((r) => r.id === 'current'))?.workout ?? null : null;
