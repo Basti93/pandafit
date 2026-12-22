@@ -11,6 +11,17 @@ import { BackButton } from './Dojo';
 const stack: string[] = [];
 
 /**
+ * One scroll lock for all sheets: the first one locks the page and the last one gives back what was there before. Sheets that close
+ * in one step clean up the lower one first, so a value saved per sheet would leave the page locked.
+ */
+let locks = 0;
+let unlocked = '';
+const lockScroll = (): (() => void) => {
+  if (locks++ === 0) { unlocked = document.body.style.overflow; document.body.style.overflow = 'hidden'; }
+  return () => { if (--locks === 0) document.body.style.overflow = unlocked; };
+};
+
+/**
  * A sheet that closes gives its history entry back with history.back(), which finishes later. A sheet that opens in the same commit
  * must not push its own entry before that: the late "back" would then pop the new sheet. So a pending back is counted, the popstate
  * it causes is swallowed by every sheet, and a new sheet pushes its entry only after it.
@@ -79,8 +90,7 @@ export function Sheet({ title, onClose, onBack, children, actions, size = 'full'
 
   useEffect(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock = lockScroll();
     if (!box.current?.contains(document.activeElement)) box.current?.focus(); // an autoFocus field inside keeps the focus
     // Back closes the sheet: it takes one history entry while open, and gives it back when closed by other means.
     stack.push(id);
@@ -91,7 +101,7 @@ export function Sheet({ title, onClose, onBack, children, actions, size = 'full'
       release();
       stack.splice(stack.indexOf(id), 1);
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = overflow;
+      unlock();
       before?.focus();
     };
   }, [id]);

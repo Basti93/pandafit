@@ -12,11 +12,10 @@ import { NotesField } from '../NotesField';
 import { NumField } from '../SetRow';
 import { exerciseHasNoWeight, lastTimeLine, setTargetHint } from '../setGrid';
 import { BrushTitle, Card, Icon, Kicker, MarkDot, RoundButton, Sheet } from '../kit';
-import { ExerciseMenu } from './ExerciseMenu';
 import { WeightOffer } from './WeightOffer';
 import { EstimateQuestion } from './EstimateQuestion';
 import { showsEstimateHint } from '../../estimate';
-import { focusExercise, focusSet, markName, setMarks } from './live-view';
+import { focusExercise, focusSet, markName, openLabel, setMarks } from './live-view';
 import type { ActiveWorkoutApi } from './useActiveWorkout';
 
 /** The focus of the running workout: the next set of the focus exercise, large, with "Satz geschafft". Below it the sets as circles, Anleitung and the menu. */
@@ -38,16 +37,24 @@ export function FocusCard({ a }: { a: ActiveWorkoutApi }) {
   const equipment = own?.equipment ?? 'other';
   const icon = <MuscleIcon group={resolved.group} />;
   const lastTime = lastTimeLine(lastValues(e.exerciseId, history, catalog, studioHere, studios), timed);
-  const mates = e.supersetId !== null ? w.exercises.filter((x) => x.supersetId === e.supersetId && x.rid !== e.rid).map((x) => x.title) : [];
+  const group = e.supersetId !== null ? w.exercises.filter((x) => x.supersetId === e.supersetId) : [];
   const note = ui.notesOpen.has(e.rid) || e.notes !== '';
   return (
     <Card focus label={e.title}>
+      {group.length > 1 && (
+        <div className="tk-chips tk-supers" role="group" aria-label="Übungen im Supersatz">
+          {group.map((x) => (
+            <button key={x.rid} type="button" aria-pressed={x.rid === e.rid} onClick={() => set({ openRid: x.rid })}>
+              <span>{x.title}</span>{' '}<small className="muted">{openLabel(x)}</small>
+            </button>
+          ))}
+        </div>
+      )}
       <Kicker>{focus ? focus.kicker : 'Alle Sätze geschafft'}</Kicker>
       <div className="tk-hold" {...a.holdProps(e.rid)}><BrushTitle>{e.title}</BrushTitle></div>
       {focus ? (
         <>
           {lastTime && <p className="tk-maintext">{`Letztes Mal hast du ${lastTime} geschafft.`}</p>}
-          {mates.length > 0 && <p className="tk-maintext">{`Im Wechsel mit ${mates.join(' und ')}.`}</p>}
           {exerciseHasNoWeight(e) && <p className="tk-maintext">Das Gewicht wählst du nach Gefühl.</p>}
           <FocusSet key={e.sets[focus.index]!.rid} a={a} e={e} index={focus.index} equipment={equipment} range={repRangeOf({ primaryMuscle: own?.primaryMuscle })} />
         </>
@@ -79,7 +86,6 @@ export function FocusCard({ a }: { a: ActiveWorkoutApi }) {
           </ExerciseInfo>
         </Sheet>
       )}
-      {ui.menu === e.rid && <ExerciseMenu a={a} e={e} />}
     </Card>
   );
 }

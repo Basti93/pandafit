@@ -156,3 +156,30 @@ test('a sheet with onBack shows "‹ Zurück", and Escape goes back instead of c
   fireEvent.click(screen.getByRole('button', { name: '‹ Zurück' }));
   expect(back).toHaveBeenCalledTimes(2);
 });
+
+function BothAtOnce() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>Öffnen</button>
+      {open && (
+        <Sheet size="small" title="Menü" onClose={() => setOpen(false)}>
+          <ChoiceRow label="Partner" value="" options={[{ value: 'a', label: 'Rudern' }]} onChange={() => setOpen(false)} />
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+test('two nested sheets that close in one step give the page its scrolling and the focus back', () => {
+  render(<BothAtOnce />);
+  const opener = screen.getByRole('button', { name: 'Öffnen' });
+  opener.focus();
+  fireEvent.click(opener);
+  fireEvent.click(screen.getByRole('button', { name: /^Partner/ }));
+  expect(document.body.style.overflow).toBe('hidden');
+  fireEvent.click(screen.getByRole('button', { name: 'Rudern' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.body.style.overflow).toBe('');
+  expect(document.activeElement).toBe(opener);
+});

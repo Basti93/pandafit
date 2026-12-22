@@ -5,9 +5,12 @@ import { readStats, STATS_ID } from '../../../shared/stats';
 import { loadStepOverrides } from '../../../shared/loads';
 import { knownStudios, studioStateOf } from '../../../shared/studio';
 import type { TrackingPort } from '../../ports';
-import { confirmSet, currentSet, editSet, nextInSuperset, setEstimateAsk, type EstimateAsk, type FinishChoice, type TrackedWorkout } from '../../session';
+import { confirmSet, currentSet, editSet, nextInSuperset, otherStudio, removeExercise, restoreExercise, setEstimateAsk, swapExercise, type EstimateAsk, type FinishChoice, type TrackedWorkout } from '../../session';
+import type { Exercise } from '../../../shared/exercises';
+import { refitPlaces } from '../../placement';
+import { snapDown } from '../../../shared/loads';
 import { closeStore, releaseStore } from '../../registry';
-import { barTypeChange, barTypeDelete, barUseChange, barWeightChange, hereKey, stepChange } from '../../steps';
+import { barTypeChange, barTypeDelete, barUseChange, barWeightChange, hereKey, ladderHere, stepChange } from '../../steps';
 import { newCustomBarId, readBars, type BarType } from '../../../shared/bars';
 import { useCatalog, useExcluded, usePortRecords, useStoreView, useWakeLock, type WorkoutStore } from '../hooks';
 import { effortQuestionsOn } from '../EffortQuestion';
@@ -18,6 +21,7 @@ import { primeSound } from './restSound';
 import { useHold } from './useHold';
 import { answered } from '../../estimate';
 import { useLatest } from './useLatest';
+import { focusExercise } from './live-view';
 
 export type Picker = { mode: 'add' } | { mode: 'swap'; ex: string } | null;
 export type Ask = { question: 'nothing-confirmed' } | { question: 'open-sets'; open: number } | null;
@@ -55,6 +59,11 @@ export type UiState = {
    * the next confirmed set or the next typed weight. `newKg` null: there was no lighter weight.
    */
   estimateTaken: { rid: string; prior: { rid: string; kg: number }[]; newKg: number | null; ask: EstimateAsk | undefined } | null;
+  /**
+   * The last removal or swap, shown with "Rückgängig" for as long as the exercises are exactly `after`: the next change or
+   * confirmed set ends it. `focus` is the exercise the focus card showed before.
+   */
+  undo: { rid: string; freshRid: string | null; before: TrackedWorkout; after: TrackedWorkout['exercises']; focus: string | null; text: string } | null;
 };
 
 type Action = { t: 'set'; patch: Partial<UiState> } | { t: 'toggleNote'; rid: string } | { t: 'askCoach' };
@@ -85,7 +94,7 @@ export function useActiveWorkout({ port, store, history, now, newId, autoEnd, st
   const currentRid = current?.ex ?? null;
   const [ui, dispatch] = useReducer(uiReducer, undefined, (): UiState => ({
     picker: null, ask: null, menu: null, topMenu: false, studioOpen: false, coachAsk: 0, reorder: null,
-    notesOpen: new Set(), infoRid: null, setsRid: null, doneOpen: false, thanked: null, notice: startNotice ?? null, effortOn: effortQuestionsOn(), openRid: currentRid, peekRid: null, justDone: null, weightOffer: null, weightOfferNo: new Set(), weightTaken: null, estimateTaken: null,
+    notesOpen: new Set(), infoRid: null, setsRid: null, doneOpen: false, thanked: null, notice: startNotice ?? null, effortOn: effortQuestionsOn(), openRid: currentRid, peekRid: null, justDone: null, weightOffer: null, weightOfferNo: new Set(), weightTaken: null, estimateTaken: null, undo: null,
   }));
   const set = useCallback((patch: Partial<UiState>) => dispatch({ t: 'set', patch }), []);
   const toggleNote = useCallback((rid: string) => dispatch({ t: 'toggleNote', rid }), []);
@@ -146,8 +155,13 @@ export function useActiveWorkout({ port, store, history, now, newId, autoEnd, st
   // Leaving the screen: a clean store is let go, a dirty one keeps retrying in the registry until it is clean.
   useEffect(() => () => releaseStore(port, store), [store, port]);
 
-  // The focus follows the next open set (in a superset from round to round).
-  useEffect(() => { if (currentRid) set({ openRid: currentRid }); }, [currentRid, set]);
+  // The focus follows the next open set (in a superset from round to round). `followed` is the current exercise the focus has
+  // already answered to: a change of another exercise sets it, so the focus stays where the rider is.
+  const followed = useRef<string | null>(null);
+  useEffect(() => {
+    if (currentRid && currentRid !== followed.current) set({ openRid: currentRid });
+    followed.current = currentRid;
+  }, [currentRid, set]);
 
   // The rest end is armed once per rest (not per tick); skipping or leaving cancels it.
   const restEnd = w.rest ? w.rest.startMs + w.rest.durationS * 1000 : null;
@@ -190,6 +204,50 @@ export function useActiveWorkout({ port, store, history, now, newId, autoEnd, st
 
   const act = useCallback((fn: (x: TrackedWorkout) => TrackedWorkout) => void store.apply(fn), [store]);
   const uiNow = useLatest(ui);
+  /** The exercise on the focus card, from the newest state. */
+  const focusNow = useCallback(() => focusExercise(store.current(), uiNow.current.openRid, currentSet(store.current())?.ex ?? null), [store, uiNow]);
+  /** Applies f and puts the focus on `rid`, wherever the next open set is afterwards. */
+  const actFocused = useCallback((rid: string, fn: (x: TrackedWorkout) => TrackedWorkout) => {
+    act(fn);
+    followed.current = currentSet(store.current())?.ex ?? null;
+    set({ openRid: rid });
+  }, [act, set, store]);
+  /** A change of the exercise `rid`: one that is not on the focus card never moves the focus. */
+  const actOn = useCallback((rid: string, fn: (x: TrackedWorkout) => TrackedWorkout) => {
+    const focus = focusNow();
+    if (focus && focus.rid !== rid) actFocused(focus.rid, fn); else act(fn);
+  }, [act, actFocused, focusNow]);
+  /** Removes or swaps one exercise at once and offers to take it back. */
+  const changeOne = (rid: string, fn: (x: TrackedWorkout) => TrackedWorkout, text: string) => {
+    const before = store.current();
+    const focus = focusNow()?.rid ?? null;
+    actOn(rid, fn);
+    const after = store.current();
+    if (after === before) return;
+    const freshRid = after.exercises.find((e) => !before.exercises.some((x) => x.rid === e.rid))?.rid ?? null;
+    set({ undo: { rid, freshRid, before, after: after.exercises, focus, text } });
+  };
+  const titleOf = (rid: string) => store.current().exercises.find((e) => e.rid === rid)?.title ?? '';
+  const removeOne = (rid: string) => changeOne(rid, (x) => removeExercise(x, rid), `Du hast ${titleOf(rid)} entfernt.`);
+  const swapOne = (rid: string, ex: Exercise) => changeOne(rid, (x) => swapExercise(x, rid, ex, history, studios), `Du hast ${titleOf(rid)} gegen ${ex.title} getauscht.`);
+  const takeBack = () => {
+    const u = uiNow.current.undo;
+    if (!u) return;
+    set({ undo: null });
+    const back = (x: TrackedWorkout) => restoreExercise(x, u.before, u.rid, u.freshRid);
+    if (u.focus) actFocused(u.focus, back); else act(back);
+  };
+  /** After a move the weights follow the new place; in another studio than the plan's nothing is recomputed. */
+  const refit = (to: TrackedWorkout): TrackedWorkout => {
+    if (otherStudio(to.planStudio, studioHere, studios)) return to;
+    const snap = (id: string, kg: number): number => {
+      const equipment = catalog.find((c) => c.id === id)?.equipment ?? '';
+      return snapDown(kg, ladderHere(id, equipment, history, studioHere, overrides, studios.renames, bars).ladder);
+    };
+    const r = refitPlaces(to, catalog, snap);
+    if (r.changed.length > 0) setNotice(`Die Gewichte von ${r.changed.length > 1 ? `${r.changed.slice(0, -1).join(', ')} und ${r.changed[r.changed.length - 1]}` : r.changed[0]} passen jetzt zur neuen Reihenfolge.`);
+    return r.workout;
+  };
   /**
    * Sets the weight of one set. A new weight in an open work set starts the offer for the following sets; typing on keeps
    * the weight the set had before the first keystroke, so "4", "45" ask about the same sets.
@@ -232,6 +290,10 @@ export function useActiveWorkout({ port, store, history, now, newId, autoEnd, st
   const confirmShown = useCallback((exRid: string, setRid: string) => {
     buzz();
     primeSound();
+    // A set ticked in the sheet of another exercise is logged without pulling the focus away from the one being trained.
+    const focus = focusNow();
+    const confirmed = store.current().exercises.find((y) => y.rid === exRid);
+    const elsewhere = !!focus && focus.rid !== exRid && (focus.supersetId === null || focus.supersetId !== confirmed?.supersetId);
     set({ thanked: null, justDone: setRid, weightTaken: null, weightOffer: null, estimateTaken: null });
     let finished = false;
     act((x) => {
@@ -240,10 +302,15 @@ export function useActiveWorkout({ port, store, history, now, newId, autoEnd, st
       finished = next.exercises.find((y) => y.rid === exRid)?.sets.every((y) => y.doneMs !== null) ?? false;
       return next;
     });
+    if (elsewhere) {
+      followed.current = currentSet(store.current())?.ex ?? null;
+      set({ openRid: focus.rid });
+      return;
+    }
     const group = nextInSuperset(store.current(), exRid);
     if (group) set({ openRid: group.ex });
     else if (finished) set({ openRid: currentSet(store.current())?.ex ?? exRid });
-  }, [act, set, store, latest, catalog]);
+  }, [act, set, store, latest, catalog, focusNow]);
 
   async function end(choice?: FinishChoice) {
     if (ending.current) return;
@@ -284,7 +351,7 @@ export function useActiveWorkout({ port, store, history, now, newId, autoEnd, st
 
   return {
     port, store, history, now, newId, w, save, ui, set, toggleNote, askCoach, setNotice, tapOnce, confirmShown, editWeight, holdProps, wasHeld, releaseHold,
-    catalog, excluded, studios, overrides, bars, studioHere, statsMuscles, chooseStep, chooseBarType, chooseBarKg, addBarType, renameBarType, deleteBarType, currentRid, known, act, end, discard,
+    catalog, excluded, studios, overrides, bars, studioHere, statsMuscles, chooseStep, chooseBarType, chooseBarKg, addBarType, renameBarType, deleteBarType, currentRid, known, act, actOn, actFocused, removeOne, swapOne, takeBack, refit, end, discard,
   };
 }
 

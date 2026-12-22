@@ -695,3 +695,16 @@
 .tk-garmin-preview dd { margin: 0; }
 .tk-garmin-repo { display: block; margin: .5rem 0; }
 .tk-peek { margin: 0; padding: 0 0 0 var(--space-4); }
+
+/* Running workout: the exercises of a superset on the focus card (chips that may wrap their title), a row with its own menu
+   button under "Danach", a superset there as one marked group, and the narrow bar that takes a removal or swap back. */
+.tk-screen .tk-chips.tk-supers button { flex: 1 1 8rem; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; border-radius: var(--radius-m); }
+.tk-rowline { display: flex; align-items: center; gap: var(--space-2); }
+.tk-rowline > .tk-rowbtn { flex: 1; min-width: 0; }
+.tk-nextgroup { border-left: 3px solid var(--accent); padding-left: var(--space-2); }
+.tk-nextgroup > p { margin: var(--space-2) 0 0; font-size: var(--text-s); }
+.tk-undo { position: sticky; bottom: calc(env(safe-area-inset-bottom, 0px) + var(--space-2)); z-index: 4; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); background: var(--card); border: 1px solid var(--field-line); border-radius: var(--radius-card); box-shadow: 0 6px 18px var(--shadow-lift); }
+.tk-undo p { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.tk-screen .tk-undo button { flex: none; min-height: 44px; }
+/* The exercise menu has more entries than a usual option list: it may take more of a short screen before it scrolls. */
+.tk-sheet-small .tk-sheet-panel:has(.tk-menu) { max-height: 85%; }
