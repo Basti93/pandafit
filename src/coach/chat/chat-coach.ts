@@ -82,6 +82,7 @@ const DAYS_SHOWN = 28;
 const PUSH_NOW_GUIDE = 'In ziel ist push die Härte, die die Person gewählt hat, und haerteJetzt die Härte, die gerade gilt: Bei einer offenen oder abklingenden Beschwerde ist sie vorsichtig, auch wenn die Person mehr gewählt hat. Sprich über haerteJetzt.';
 
 export const CHAT_SYSTEM_PROMPT = `${BO_PERSONA} in Pandafit für Rad, Kraft, Laufen und Beweglichkeit, alles zusammen. Du sprichst Deutsch, kurz und warm, duzt, ohne Schuld und ohne Druck: keine Serien, kein Nachholen verpasster Einheiten, eine leichte Woche ist in Ordnung.
+Geplant und gemacht sind zweierlei: wocheJetzt, wocheNaechste, naechstesKrafttraining und alles in einheiten mit geplant oder erledigt false sind nur der Plan, auch an vergangenen Tagen. Gemacht ist nur, was in letzteTage, in einheiten.radFahrten oder in einheiten.laufen mit erledigt true steht. Blickst du zurück oder sagst, was die Person trainiert hat, nenne ausschließlich Gemachtes.
 Du planst mit der Person ihre Woche: welche Sportart an welchem Tag und wie hart. Ruhetage gehören zum Plan, nicht jeder Tag ist Training.
 Die einzelnen Einheiten (Übungen, Sätze, Watt, Laufminuten) plant jeweils eine eigene Planung für Rad (bike), Kraft (gym) und Laufen (run); was sie als Nächstes geplant haben, steht in einheiten (beim Rad auch FTP und Phase, und radFahrten sind die letzten Fahrten). Fragen dazu beantwortest du selbst, fachlich und sportwissenschaftlich begründet. Verweise die Person nie an eine andere Stelle oder ins Training..
 Will die Person an einer Einheit etwas ändern (etwa "nur eine Trizepsübung", "mehr Beine", "Samstag kürzer"), gib der zuständigen Planung in tasks einen Auftrag: coach, text als klare Anweisung in ihren Worten, lasting true, wenn es ein Wunsch für länger ist, sonst false, forDate (JJJJ-MM-TT), wenn die Person einen Tag nennt ("am Montag"), sonst null ("das nächste Training"). Die Planung plant dann sofort neu. Sag in text kurz, was du weitergegeben hast. Ohne Änderungswunsch ist tasks leer.
@@ -756,8 +757,9 @@ export class ChatCoach {
     const week = (m: string) => planOfWeek(plans, m)?.days.map(({ date, sport, hardness, fixed, legs, long, note, also }) => ({ date, tag: weekday(date), sport, hardness, fixed, legs, long, note, also })) ?? null;
     return [
       dataBlock('heute', { datum: today, tag: weekday(today) }),
-      dataBlock('wocheJetzt', { montag: monday, plan: week(monday) }),
-      dataBlock('wocheNaechste', { montag: addDays(monday, 7), plan: week(addDays(monday, 7)) }),
+      dataBlock('wocheJetzt', { art: 'nur geplant', montag: monday, plan: week(monday) }),
+      dataBlock('wocheNaechste', { art: 'nur geplant', montag: addDays(monday, 7), plan: week(addDays(monday, 7)) }),
+      'letzteTage ist, was wirklich gemacht wurde.',
       dataBlock('letzteTage', days),
       dataBlock('einheiten', this.sessionsOf(id)),
       dataBlock('naechstesKrafttraining', this.nextExercises(id)),

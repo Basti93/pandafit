@@ -707,3 +707,17 @@ describe('a reported training that is not recorded', () => {
     expect(m!.text).toContain('deshalb trage ich nichts doppelt ein');
   });
 });
+
+test('the prompts of the chat and of the week conversation tell planned from done', async () => {
+  const plan: TrackedRecord = { kind: 'weekplan', id: '2026-11-02', updatedMs: 1, deleted: false, body: { weekStart: '2026-11-02', fromMessage: 'c', acceptedMs: 1, days: days('2026-11-02', [0]) } };
+  const prompts: string[] = [];
+  const ask = async ({ prompt }: { prompt: string }) => { prompts.push(prompt); return { text: 'Ok.', proposal: null }; };
+  await coach(store([plan, rider('r1', 'Wie war meine Woche?')]), ask).tick('p');
+  await coach(store([plan]), ask).openWeek('p');
+  expect(prompts).toHaveLength(2);
+  for (const p of prompts) {
+    expect(p).toContain('"art":"nur geplant"');
+    expect(p).toContain('letzteTage ist, was wirklich gemacht wurde.');
+  }
+  expect(CHAT_SYSTEM_PROMPT).toContain('nenne ausschließlich Gemachtes');
+});
