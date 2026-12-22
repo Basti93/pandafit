@@ -264,6 +264,7 @@
 .tk-pin .tk-week { margin: 0; gap: 0; font-size: var(--text-s); }
 .tk-pin .tk-week li { padding: .1rem var(--space-1); }
 .tk-pin .tk-nextchange { margin: 0; }
+.tk-habit-list { display: block; margin-top: var(--space-2); }
 .tk-chat-form { display: flex; gap: var(--space-2); align-items: flex-end; }
 .tk-chat-form textarea { flex: 1; min-width: 0; resize: none; field-sizing: content; min-height: 48px; max-height: 7rem; }
 .tk-screen button.tk-send { flex: none; width: 48px; height: 48px; min-height: 48px; padding: 0; border-radius: var(--radius-round); line-height: 1; }

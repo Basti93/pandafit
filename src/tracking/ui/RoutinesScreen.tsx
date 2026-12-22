@@ -4,6 +4,7 @@ import { ReadFailed } from './ReadFailed';
 import type { GymExercise, GymWorkout } from '../../shared/gym/types';
 import type { TrackedRecord } from '../../shared/records';
 import type { TrackingPort } from '../ports';
+import type { StartPlan } from '../session';
 import { ExercisePicker } from './ExercisePicker';
 import { ConfirmLink, Row, RowList, Sheet } from './kit';
 import { usePortRecords } from './hooks';
@@ -14,7 +15,7 @@ const after = (now: () => number, prev: number): number => Math.max(now(), prev 
 const emptySet = () => ({ type: 'normal' as const, weightKg: null, reps: null });
 
 export function RoutinesScreen({ port, onStart, now = Date.now, newId = () => crypto.randomUUID() }: {
-  port: TrackingPort; onStart: (r: GymWorkout) => void; now?: () => number; newId?: () => string;
+  port: TrackingPort; onStart: (r: StartPlan) => void; now?: () => number; newId?: () => string;
 }) {
   const q = usePortRecords(port, 'routine');
   const records = q.records;
@@ -78,7 +79,7 @@ export function RoutinesScreen({ port, onStart, now = Date.now, newId = () => cr
     return (
       <Sheet title={body.name} onClose={closeAll}
         actions={<>
-          <button type="button" className="primary" onClick={() => { setOpen(null); onStart(body); }}>Training starten</button>
+          <button type="button" className="primary" onClick={() => { setOpen(null); onStart({ ...body, routineId: openRecord.id }); }}>Training starten</button>
           <button type="button" className="secondary" onClick={() => setDraft({ id: openRecord.id, isNew: false, name: body.name, exercises: body.exercises, updatedMs: openRecord.updatedMs })}>Bearbeiten</button>
         </>}>
         {body.exercises.length === 0 ? <p className="muted">Diese Routine hat noch keine Übung.</p> : (

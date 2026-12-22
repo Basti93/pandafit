@@ -5,7 +5,7 @@ import { readStats, STATS_ID } from '../../../shared/stats';
 import { loadStepOverrides } from '../../../shared/loads';
 import { knownStudios, studioStateOf } from '../../../shared/studio';
 import type { TrackingPort } from '../../ports';
-import { confirmSet, currentSet, editSet, nextInSuperset, otherStudio, removeExercise, restoreExercise, setEstimateAsk, swapExercise, type EstimateAsk, type FinishChoice, type TrackedWorkout } from '../../session';
+import { confirmSet, currentSet, editSet, nextInSuperset, otherStudio, removeByPerson, restoreExercise, setEstimateAsk, swapByPerson, type EstimateAsk, type FinishChoice, type TrackedWorkout } from '../../session';
 import type { Exercise } from '../../../shared/exercises';
 import { refitPlaces } from '../../placement';
 import { snapDown } from '../../../shared/loads';
@@ -228,8 +228,8 @@ export function useActiveWorkout({ port, store, history, now, newId, autoEnd, st
     set({ undo: { rid, freshRid, before, after: after.exercises, focus, text } });
   };
   const titleOf = (rid: string) => store.current().exercises.find((e) => e.rid === rid)?.title ?? '';
-  const removeOne = (rid: string) => changeOne(rid, (x) => removeExercise(x, rid), `Du hast ${titleOf(rid)} entfernt.`);
-  const swapOne = (rid: string, ex: Exercise) => changeOne(rid, (x) => swapExercise(x, rid, ex, history, studios), `Du hast ${titleOf(rid)} gegen ${ex.title} getauscht.`);
+  const removeOne = (rid: string) => changeOne(rid, (x) => removeByPerson(x, rid), `Du hast ${titleOf(rid)} entfernt.`);
+  const swapOne = (rid: string, ex: Exercise) => changeOne(rid, (x) => swapByPerson(x, rid, ex, history, studios), `Du hast ${titleOf(rid)} gegen ${ex.title} getauscht.`);
   const takeBack = () => {
     const u = uiNow.current.undo;
     if (!u) return;

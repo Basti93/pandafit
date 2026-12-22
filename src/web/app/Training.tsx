@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import type { GymWorkout } from '../../shared/gym/types';
 import { bodyOf } from '../../shared/record-bodies';
 import { dedupeSessions } from '../../shared/history';
 import { PageHead, RowCard, StandCard, useBackEntry } from '../../tracking/ui/kit';
 import { ExercisesScreen, RoutinesScreen, WorkoutScreen } from '../../tracking/ui';
+import type { StartPlan } from '../../tracking/session';
 import { usePortRecords } from '../../tracking/ui/hooks';
 import { exercisesSentence, routinesSentence } from '../../tracking/ui/kraft-view';
 import { BlockLine } from '../../tracking/ui/BlockLine';
@@ -30,7 +30,7 @@ export function Training({ entry, onEntryDone, onDone, onLive }: { entry: 'resum
   const workouts = usePortRecords(port, 'workout').records;
   const routineRecords = usePortRecords(port, 'routine').records;
   const [page, setPage] = useState<'start' | 'routines' | 'exercises'>('start');
-  const [routine, setRoutine] = useState<GymWorkout | null>(null);
+  const [routine, setRoutine] = useState<StartPlan | null>(null);
   const plan = readPlan((plans ?? []).find((r) => r.id === 'current'));
   const week = useSportWeek(port, env.now(), 'kraft');
   const trends = useMemo(() => liftTrends(dedupeSessions((workouts ?? []).map((r) => bodyOf('workout', r))), env.now()), [workouts, env]);

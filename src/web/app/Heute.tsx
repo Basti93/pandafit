@@ -29,6 +29,7 @@ import { dayClip } from '../../tracking/ui/panda-day';
 import { dayLine } from '../../shared/day-text';
 import { ridesOf } from '../../tracking/ui/bike-view';
 import { lastFeedback } from '../../tracking/ui/last-feedback';
+import { HabitCard } from '../../tracking/ui/HabitCard';
 import { ComplaintCard } from '../../tracking/ui/ComplaintCard';
 
 const readClosed = (storage: { getItem(k: string): string | null }, key: string): string[] => {
@@ -178,7 +179,7 @@ export function Heute({ goTraining, goRun, goBike, goCoach, goQuestion, skipQues
         <MainCard kicker="Läuft noch" title={bodyOf('workout', open).title} text={`Seit ${sinceText(bodyOf('workout', open).startMs, now)}`} label="Training läuft noch"
           primary={{ label: 'Weitermachen', onClick: () => goTraining('resume') }} more={mobilityRow} />
       ) : summary ? (
-        <><WorkoutSummary workout={summary} next={nextSteps} onDone={closeSummary} nowMs={now} today={today} activities={mergedActivities(activities, workouts).items} complaintsOpen={complaintsOpenIn(complaints)} extra={mobilityRow} /><GarminWorkoutUploadFor workout={summary} /></>
+        <><WorkoutSummary workout={summary} next={nextSteps} onDone={closeSummary} nowMs={now} today={today} activities={mergedActivities(activities, workouts).items} complaintsOpen={complaintsOpenIn(complaints)} extra={mobilityRow} habit={<HabitCard key={summary.id} port={port} workout={summary} now={env.now} />} /><GarminWorkoutUploadFor workout={summary} /></>
       ) : finisher ? <><Finisher f={finisher} mobility={mobilityRow} /><GarminWorkoutUploadFor workout={finished} /></>
         : setup ? (
           <MainCard kicker="Jetzt dran" title="Dein Plan" label="Was Pandafit planen kann"

@@ -19,6 +19,7 @@ import { readTask } from '../shared/tasks';
 import { readStudio } from '../shared/studio';
 import { readChat } from '../shared/chat';
 import { parseProposal } from '../shared/week-plan';
+import { readHabit } from '../shared/gym/habits';
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const num = (x: unknown): boolean => typeof x === 'number' && Number.isFinite(x);
@@ -63,6 +64,7 @@ export function validBody(kind: RecordKind, body: unknown): boolean {
     case 'activities': return readActivities(body) !== null;
     case 'daytext': return readDayText(body) !== null;
     case 'entry': return readEntry(body) !== null;
+    case 'habit': return readHabit(body) !== null;
   }
 }
 

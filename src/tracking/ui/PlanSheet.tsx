@@ -6,7 +6,7 @@ import type { StudioState } from '../../shared/studio';
 import { exerciseImages, videoSearchUrl } from '../media';
 import { resolveExercise } from '../exercise-identity';
 import { describeExercise } from '../similar';
-import { addExercise, addSet, editSet, presetOf, removeExercise, removeSet, swapExercise, type TrackedWorkout } from '../session';
+import { addExercise, addSet, editSet, presetOf, removeByPerson, removeSet, swapByPerson, type TrackedWorkout } from '../session';
 import type { TrackingPort } from '../ports';
 import { ExerciseInfo } from './ExerciseInfo';
 import { ExercisePicker } from './ExercisePicker';
@@ -58,7 +58,7 @@ export function PlanSheet({ port, workout, dateText, reason, note, notice, outlo
               <span className="tk-ex-icon">{icon}</span>
               <h2>{e.title}</h2>
               <button type="button" className="link tk-info-btn" aria-label={`Anleitung ${e.title}`} aria-expanded={showInfo} onClick={() => setInfo(showInfo ? null : e.rid)}><span aria-hidden="true">i</span></button>
-              <button type="button" className="danger-link tk-del-ex" aria-label={`Übung entfernen ${e.title}`} onClick={() => act((x) => removeExercise(x, e.rid))}>×</button>
+              <button type="button" className="danger-link tk-del-ex" aria-label={`Übung entfernen ${e.title}`} onClick={() => act((x) => removeByPerson(x, e.rid))}>×</button>
             </div>
             {showInfo && (
               <ExerciseInfo title={e.title} description={describeExercise(e, catalog)} icon={icon}
@@ -89,7 +89,7 @@ export function PlanSheet({ port, workout, dateText, reason, note, notice, outlo
           like={picker.mode === 'swap' ? workout.exercises.find((x) => x.rid === picker.ex) : undefined}
           onPick={(ex: Exercise) => {
             const p = picker; setPicker(null);
-            act((x) => (p.mode === 'swap' ? swapExercise(x, p.ex, ex, history, studios) : addExercise(x, ex, history, studios)));
+            act((x) => (p.mode === 'swap' ? swapByPerson(x, p.ex, ex, history, studios) : addExercise(x, ex, history, studios)));
           }} />
       )}
     </Sheet>

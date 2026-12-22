@@ -4,7 +4,7 @@ import { isExcluded } from '../shared/excluded';
 import { EXERCISES, exerciseTitles, type Exercise } from '../shared/exercises';
 import { defaultStudio, mainStudio, studioName, studioKey, resolveStudio, NO_STUDIOS, type StudioState } from '../shared/studio';
 import { dedupeSessions, onePerSession } from '../shared/history';
-import type { Effort, LoggedExercise, LoggedSet, LoggedWorkout } from '../shared/records';
+import type { Effort, LoggedExercise, LoggedSet, LoggedWorkout, WorkoutStart } from '../shared/records';
 import { barKgFor, NO_BARS, type Bars } from '../shared/bars';
 import { extendDown, ladderFrom, snapDown, type Ladder, type LoadStepOverrides } from '../shared/loads';
 import { tidyGroups, contiguousGroups } from '../shared/superset';
@@ -172,12 +172,16 @@ function plannedExercise(g: GymExercise, history: LoggedWorkout[], catalog: Exer
  * which at least one op applied (empty rows, so no undo after the start); the others stay taken. `onSkipped` gets the short lines for ops
  * that no longer fit; they are for the rider's screen only, not workout data.
  */
+/** A plan to start from; with `routineId` it is one of the person's routines, else Bo's plan. */
+export type StartPlan = GymWorkout & { routineId?: string };
+
 /** True when a plan exercise is ruled out: by its own id, its Hevy template id or title resolved to the own catalog id. */
 export function isExcludedExercise(e: { templateId: string; title: string }, catalog: Exercise[], excluded: ReadonlySet<string>): boolean {
   return isExcluded(e, excluded, catalog);
 }
 
-export function startFromPlan(w: GymWorkout, history: LoggedWorkout[], nowMs: number, id: string, catalog: Exercise[] = EXERCISES, studio?: string, studios: StudioState = NO_STUDIOS, next: { changes: NextChange[]; workouts: LoggedWorkout[]; overrides?: LoadStepOverrides; bars?: Bars; /** Exercise ids the person's rules rule out: dropped from the plan, with a line in `onSkipped`. */ excluded?: ReadonlySet<string>; /** The plan day says no legs: leg exercises are dropped (never all of them). */ noLegs?: boolean; onSkipped?: (lines: string[]) => void } = { changes: [], workouts: [] }): TrackedWorkout {
+export function startFromPlan(w: StartPlan, history: LoggedWorkout[], nowMs: number, id: string, catalog: Exercise[] = EXERCISES, studio?: string, studios: StudioState = NO_STUDIOS, next: { changes: NextChange[]; workouts: LoggedWorkout[]; overrides?: LoadStepOverrides; bars?: Bars; /** Exercise ids the person's rules rule out: dropped from the plan, with a line in `onSkipped`. */ excluded?: ReadonlySet<string>; /** The plan day says no legs: leg exercises are dropped (never all of them). */ noLegs?: boolean; onSkipped?: (lines: string[]) => void } = { changes: [], workouts: [] }): TrackedWorkout {
+  const { routineId } = w;
   const out = (e: GymExercise): boolean => !!next.excluded && isExcludedExercise(e, catalog, next.excluded);
   const dropped = w.exercises.filter(out);
   if (dropped.length) w = { ...w, exercises: w.exercises.filter((e) => !out(e)) };
@@ -215,7 +219,8 @@ export function startFromPlan(w: GymWorkout, history: LoggedWorkout[], nowMs: nu
   const placed = exercises.map((e, i) => ({ ...e, placedPre: places[i]! }));
   if (notes.length) next.onSkipped?.(notes);
   const changes = done.map((c) => ({ id: c.id, atMs: nowMs, prior: [], pos: [], after: [] }));
-  return { id, title: plan.name, startMs: nowMs, endMs: null, source: 'pandafit', exercises: placed, rest: null, ...(planStudio ? { planStudio } : {}), ...(changes.length ? { changes } : {}) };
+  const start: WorkoutStart = { from: routineId ? 'routine' : 'plan', ...(routineId ? { routineId } : {}), ids: placed.map((e) => e.exerciseId) };
+  return { id, title: plan.name, startMs: nowMs, endMs: null, source: 'pandafit', exercises: placed, rest: null, start, ...(planStudio ? { planStudio } : {}), ...(changes.length ? { changes } : {}) };
 }
 /**
  * Sets (or, with an empty name, clears) the studio. With `fit` (a workout that started from a plan) the weights follow: exercises
@@ -238,7 +243,7 @@ export function setStudio(w: TrackedWorkout, raw: string, fit?: { history: Logge
 }
 export const startFromRoutine = startFromPlan;
 export const startEmpty = (nowMs: number, id: string, title = 'Training'): TrackedWorkout =>
-  ({ id, title, startMs: nowMs, endMs: null, source: 'pandafit', exercises: [], rest: null });
+  ({ id, title, startMs: nowMs, endMs: null, source: 'pandafit', exercises: [], rest: null, start: { from: 'empty', ids: [] } });
 
 /**
  * The sets of an exercise without any history: `gym.new-exercise-sets` working sets without a weight. A rep exercise gets its
@@ -355,6 +360,25 @@ export function swapExercise(w: TrackedWorkout, ex: string, e: Exercise, history
   return { ...w, exercises: tidyGroups(exercises) };
 }
 
+/** A removal by the person's own hand: remembered in the workout, so a habit can be told from it. Coach changes use removeExercise. */
+export function removeByPerson(w: TrackedWorkout, ex: string): TrackedWorkout {
+  const old = w.exercises.find((e) => e.rid === ex);
+  return old ? { ...removeExercise(w, ex), removed: [...(w.removed ?? []), old.exerciseId] } : w;
+}
+/** A swap by the person's own hand, remembered like a removal. */
+export function swapByPerson(w: TrackedWorkout, ex: string, e: Exercise, history: LoggedWorkout[], studios: StudioState = NO_STUDIOS): TrackedWorkout {
+  const old = w.exercises.find((x) => x.rid === ex);
+  if (!old || old.exerciseId === e.id) return swapExercise(w, ex, e, history, studios);
+  return { ...swapExercise(w, ex, e, history, studios), swaps: [...(w.swaps ?? []), { from: old.exerciseId, to: e.id }] };
+}
+
+/** `list` without the last entry that matches, but only when it has more such entries than `before`: that one is what gets undone. */
+function takeBackOne<T>(list: readonly T[] | undefined, before: readonly T[] | undefined, match: (x: T) => boolean): T[] | undefined {
+  if (!list || list.filter(match).length <= (before ?? []).filter(match).length) return list ? [...list] : undefined;
+  const at = list.map(match).lastIndexOf(true);
+  return list.filter((_, i) => i !== at);
+}
+
 /**
  * Takes back a removal or a swap of one exercise: `before` is the workout right before it, `rid` the exercise, `freshRid` what a swap
  * put in its place. Only that exercise comes back, at its place and in its superset; everything else stays as it is now. Nothing
@@ -390,7 +414,10 @@ export function restoreExercise(w: TrackedWorkout, before: TrackedWorkout, rid: 
     if (i >= 0) { place = i + 1; break; }
   }
   others.splice(place, 0, restored, ...(fresh && kept.length ? [{ ...fresh, supersetId: null, sets: kept }] : []));
-  return { ...w, exercises: tidyGroups(others) };
+  // The memory of the removal or swap goes with it.
+  const removed = takeBackOne(w.removed, before.removed, (id) => id === old.exerciseId);
+  const swaps = takeBackOne(w.swaps, before.swaps, (s) => s.from === old.exerciseId);
+  return { ...w, exercises: tidyGroups(others), ...(removed ? { removed } : {}), ...(swaps ? { swaps } : {}) };
 }
 
 export const restRemainingS = (w: TrackedWorkout, nowMs: number): number =>

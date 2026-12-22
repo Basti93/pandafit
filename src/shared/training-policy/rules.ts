@@ -14,6 +14,8 @@ const r = (id: string, domain: PolicyRule['domain'], cls: RuleClass, enforcement
 
 const GYM = ['src/coach/gym/limits.ts', 'src/coach/gym/history.ts', 'src/coach/gym/guardrails.ts', 'src/coach/gym/prompt.ts'];
 
+const HABITS = ['src/shared/gym/habits.ts'];
+
 /** Where the load logic lives now: the progression and the pre-fatigue in shared, the place in the workout in tracking. */
 const GYM_LOAD = [...GYM, 'src/shared/gym/progression.ts', 'src/shared/gym/pre-fatigue.ts', 'src/tracking/placement.ts'];
 
@@ -41,6 +43,11 @@ export const RULES: PolicyRule[] = [
   r('gym.max-exercises', 'gym', 'product', 'checked', 'Höchstens 10 Übungen pro Training.', 'Trainingsumfang', active, { value: 10, where: GYM }),
   r('gym.one-per-execution', 'gym', 'product', 'checked', 'Pro Training kommt jede Ausführung nur einmal vor; ein anderer Winkel desselben Muskels ist erlaubt.', 'Übungsauswahl', active, { value: 1, where: GYM }),
   r('gym.max-sets', 'gym', 'product', 'checked', 'Höchstens 30 Sätze pro Training.', 'Trainingsumfang', active, { value: 30, where: GYM }),
+  r('habit.routine-sessions', 'gym', 'product', 'checked', 'Nach 3 ähnlichen freien Trainings fragt die App, ob daraus eine Routine werden soll.', 'Gewohnheiten', active, { value: 3, unit: 'Trainings', where: HABITS }),
+  r('habit.window-days', 'gym', 'product', 'checked', 'Als Gewohnheit zählen nur Trainings der letzten 42 Tage.', 'Gewohnheiten', active, { value: 42, unit: 'Tage', where: HABITS }),
+  r('habit.similarity', 'gym', 'product', 'checked', 'Zwei Trainings sind ähnlich, wenn sie mindestens 70 % ihrer Übungen teilen.', 'Gewohnheiten', active, { value: 0.7, where: HABITS }),
+  r('habit.change-repeats', 'gym', 'product', 'checked', 'Ab der zweiten gleichen eigenen Änderung fragt die App, ob sie bleiben soll.', 'Gewohnheiten', active, { value: 2, unit: 'Trainings', where: HABITS }),
+  r('habit.prompt-routines', 'gym', 'product', 'weighed', 'Bo sieht höchstens 4 eigene Routinen als Hinweis, nicht als Pflicht.', 'Gewohnheiten', active, { value: 4, where: ['src/shared/gym/habits.ts', 'src/coach/gym/prompt.ts'] }),
   r('gym.max-failure-sets', 'gym', 'product', 'checked', 'Höchstens 4 Versagenssätze pro Training.', 'Anstrengung', active, { value: 4, where: GYM }),
   r('gym.max-questions', 'gym', 'product', 'checked', 'Höchstens eine Rückfrage von Bo pro Rückmeldung, und nur zu dem, was die Daten nicht zeigen (Beschwerden, Zeit, Geräte, Vorlieben).', 'Rückfragen', active, { value: 1, where: ['src/coach/gym/gym-coach.ts', 'src/coach/gym/prompt.ts'] }),
   r('gym.max-widowmakers', 'gym', 'product', 'checked', 'Höchstens ein Widowmaker pro Training.', 'Anstrengung', active, { value: 1, where: GYM }),
