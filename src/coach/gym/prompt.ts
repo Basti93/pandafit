@@ -89,6 +89,8 @@ export type PromptInput = {
   avoidLegs?: boolean;
   /** Confirmed swaps for the next workout (catalog titles): plan `nimm` instead of `statt`. */
   swaps?: readonly { statt: string; nimm: string }[];
+  /** The person's own routines (names and exercise titles), a hint only. */
+  routines?: readonly { name: string; uebungen: string[] }[];
   /** The observations of the latest monthly review, as data only. */
   review?: { observations: { text: string; reason: string }[] };
   /** How hard the person trains, an open or healing complaint already counted in. Without it, from the goal and the complaints. */
@@ -178,6 +180,7 @@ export function buildGymPrompt(i: PromptInput): string {
       woche: i.abschnitt.n, von: i.abschnitt.of, vorlage: i.abschnitt.template, leichteWoche: i.abschnitt.light,
       kernuebungen: i.abschnitt.core.map((c) => ({ templateId: c.templateId, titel: c.title, ...(c.stagnates ? { stagniert: true } : {}), ...(c.exempt ? { ausgenommen: true } : {}) })),
     })] : []),
+    ...(i.routines?.length ? [dataBlock('routinen', i.routines)] : []),
     ...(i.swaps?.length ? [dataBlock('tausch', i.swaps.map((t) => ({ statt: t.statt, nimm: t.nimm })))] : []),
   ];
   const names = [...excluded].flatMap((x) => { const t = byId.get(x)?.title ?? titleOf.get(x); return t ? [t] : []; });
@@ -195,6 +198,7 @@ export function buildGymPrompt(i: PromptInput): string {
     i.mobility ? 'Beweglichkeit (Dehnen) bietet die App selbst an, der Block beweglichkeit-nur-daten zeigt sie. Plane sie nicht und verspreche dazu weder Erholung noch Verletzungsschutz.' : null,
     i.swaps?.length ? 'Bestätigte Tausche gelten: plane die Übung aus nimm statt der aus statt. Sie stehen im Block tausch-nur-daten.' : null,
     i.review?.observations.length ? 'Der Block rueckblick-nur-daten zeigt die Beobachtungen des letzten Monatsrückblicks. Berücksichtige sie als Hinweis, nicht als Pflicht.' : null,
+    i.routines?.length ? 'Der Block routinen-nur-daten zeigt Routinen der Person. Das ist ein Hinweis, keine Pflicht; Beschwerden, Ausschlüsse, Satzgrenzen und ein laufender Abschnitt gehen vor.' : null,
     i.abschnitt ? ABSCHNITT_LINE : null,
     'Plane jetzt das nächste Training.',
     i.wantNote ? 'Es gab neue Trainings: Schreibe in note eine kurze Rückmeldung dazu und stelle höchstens zwei freiwillige Rückfragen.' : 'Lasse note und questions leer.',
