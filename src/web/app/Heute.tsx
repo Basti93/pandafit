@@ -16,7 +16,7 @@ import { BoBubble, MainCard, RowCard, WeekPath } from '../../tracking/ui/kit';
 import { Finisher } from '../../tracking/ui/FinisherCard';
 import { GarminWorkoutUploadFor } from '../../tracking/ui/GarminWorkoutUpload';
 import { complaintsOpenIn, FINISHER_WINDOW_MS, finisherOf, latestFinishedStrength } from '../../tracking/ui/finisher';
-import { mergedActivities } from '../../tracking/ui/done-days';
+import { mergedActivities, dayDone } from '../../tracking/ui/done-days';
 import { MobilityOffer } from '../../tracking/ui/MobilityOffer';
 import { useCatalog, useExcluded, usePortRecords } from '../../tracking/ui/hooks';
 import { useApp } from '../AppContext';
@@ -185,7 +185,8 @@ export function Heute({ goTraining, goRun, goBike, goCoach, goQuestion, skipQues
           <MainCard kicker="Jetzt dran" title="Dein Plan" label="Was Pandafit planen kann"
             text="Krafttraining, Laufen und Essen schaltest du im Profil ein. Die Woche planst du dann mit Bo."
             primary={{ label: 'Woche planen', onClick: goCoach }} secondary={{ label: 'Im Profil auswählen', onClick: goProfile }} more={mobilityRow} />
-        ) : <TodayCard port={port} weekplans={weekplans} runs={runs} nowMs={now} gym={gym} onRun={goRun} bike={bike} extra={mobilityRow} />}
+        ) : <TodayCard port={port} weekplans={weekplans} runs={runs} nowMs={now} gym={gym} onRun={goRun} bike={bike} extra={mobilityRow}
+          onMove={week.spontaneous || dayDone(dayKey, mergedActivities(activities, workouts), mobility) ? undefined : () => setSheetDate(dayKey)} />}
       {/* Not beside a running workout: there is one thing to do then. */}
       {!open && workouts !== null && <ComplaintCard port={port} now={env.now} records={complaints ?? []} />}
       {meals && goMeal && <DayMeals port={port} now={env.now} onOpen={goMeal} />}

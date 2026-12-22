@@ -9,7 +9,7 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object
 const storedWeek = (plans: readonly TrackedRecord[], weekStart: string): TrackedRecord | undefined => plans.find((r) => r.kind === 'weekplan' && r.id === weekStart);
 /** The fields a take adds; a plan restored from `prior` carries none of them. */
 const plain = (body: Record<string, unknown>): Record<string, unknown> => {
-  const { takenFrom: _t, prior: _p, baseMs: _b, undoneFrom: _u, ...rest } = body;
+  const { takenFrom: _t, prior: _p, baseMs: _b, undoneFrom: _u, move: _m, ...rest } = body;
   return rest;
 };
 const frameBody = (frame: readonly TrackedRecord[]) => {

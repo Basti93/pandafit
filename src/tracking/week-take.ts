@@ -12,7 +12,7 @@ const storedOf = async (port: TrackingPort, weekStart: string): Promise<TrackedR
   (await port.list('weekplan')).find((r) => r.id === weekStart);
 /** The fields a take adds; a plan restored from `prior` carries none of them. */
 const plain = (body: Record<string, unknown>): Record<string, unknown> => {
-  const { takenFrom: _t, prior: _p, baseMs: _b, ...rest } = body;
+  const { takenFrom: _t, prior: _p, baseMs: _b, move: _m, ...rest } = body;
   return rest;
 };
 
