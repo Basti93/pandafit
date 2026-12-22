@@ -126,7 +126,8 @@ export function ladderFor(templateId: string, ex: ExerciseInfo | undefined, work
  * The rep range is the exercise's own, the weight steps are the ones reachable in the planned studio. Only sessions
  * of that studio count. "0 left" is no reason on its own to hold or lower the weight: the numbers decide.
  * `preSets` is today's hard sets for the same muscle before the exercise. Only sessions with a similar pre-fatigue are compared;
- * with none of those, the newest session is kept, lowered by a share when today comes more tired than it did, never raised.
+ * with none of those, or only
+ * ones older than a long break, the newest session is kept, lowered by a share when today comes more tired than it did, never raised.
  */
 export function suggestNext(templateId: string, workouts: StrengthWorkout[], nowMs: number, ex?: ExerciseInfo, plan?: Plan, preSets = 0): Suggestion {
   const all = templateId ? sessionsOf(templateId, workouts, nowMs, plan) : [];
@@ -134,7 +135,12 @@ export function suggestNext(templateId: string, workouts: StrengthWorkout[], now
   const range = repRangeFor(repRangeOf({ primaryMuscle: ex?.primaryMuscle }), plan?.experience);
   const newest = all[all.length - 1];
   if (!newest) return done(null, range.min, 'none', 'none');
-  const last = sessions[sessions.length - 1] ?? newest;
+  // The break is measured on the newest session of the exercise, not on the newest one at this place: a match older than a long
+  // break says nothing while the exercise was done since.
+  const longBreak = nowMs - newest.ms > LONG_BREAK_DAYS * DAY_MS;
+  const matching = sessions[sessions.length - 1];
+  const fresh = matching && nowMs - matching.ms <= LONG_BREAK_DAYS * DAY_MS ? matching : undefined;
+  const last = fresh ?? newest;
   const belowMin = belowMinFor(plan?.experience);
   // While the exercise stays at a weight it reached with a large step, the reps may sit a little below the range.
   const floor = cameWithLargeStep(all, last) ? Math.max(1, range.min - belowMin) : range.min;
@@ -146,48 +152,57 @@ export function suggestNext(templateId: string, workouts: StrengthWorkout[], now
   const assisted = isAssisted(ex?.type);
   const ladder = ladderFor(templateId, ex, workouts, nowMs, plan);
   const stepBack = (kg: number): number => snapDown(kg * STEP_BACK, ladder);
-  if (sessions.length === 0) {
-    if (last.weightKg === null || assisted || preSets <= last.preSets) return done(last.weightKg, reps, 'keep', 'other-position');
-    const share = positionShare(preSets - last.preSets);
-    const kg = snapDown(last.weightKg * share, ladder);
-    return done(kg, repsAt0(kg), 'keep', 'other-position');
+  if (!fresh) {
+    // Based on the newest session: lowered after a long break, and by a share when today comes more tired than it did.
+    const path: Path = longBreak ? 'long-break' : 'other-position';
+    const why = longBreak ? 'step-back' : 'keep';
+    if (newest.weightKg === null || assisted) return done(newest.weightKg, reps, why, path);
+    const extra = preSets - newest.preSets;
+    let kg = longBreak ? stepBack(newest.weightKg) : newest.weightKg;
+    if (extra > PRE_FATIGUE_TOLERANCE) kg = Math.min(kg, snapDown(newest.weightKg * positionShare(extra), ladder));
+    return done(kg, repsAt0(kg), why, path);
   }
-  if (nowMs - last.ms > LONG_BREAK_DAYS * DAY_MS) {
-    const kg = last.weightKg === null || assisted ? last.weightKg : stepBack(last.weightKg);
-    return done(kg, repsAt0(kg), 'step-back', 'long-break');
+  // A newer session at another place that was heavier although more tired: a fresher day never gets less than that.
+  const floored = (s: Suggestion): Suggestion => {
+    if (assisted || newest === fresh || newest.preSets <= preSets || newest.weightKg === null || s.weightKg === null || s.weightKg >= newest.weightKg) return s;
+    return done(newest.weightKg, Math.min(range.max, Math.max(range.min, newest.minReps)), 'keep', 'other-position');
+  };
+  return floored(fromComparable());
+
+  function fromComparable(): Suggestion {
+    const comparable = sessions.filter((s) => nowMs - s.ms <= COMPARABLE_DAYS * DAY_MS);
+    // Fewer reps against the session before at exactly the same weight, several times in a row: the weight is too much for now.
+    // A weight rise resets the reps to the range's start by design, so it is no drop.
+    let drops = 0;
+    for (let i = comparable.length - 1; i >= 1; i--) {
+      const [prev, cur] = [comparable[i - 1], comparable[i]];
+      if (cur.weightKg === null || cur.weightKg !== prev.weightKg || cur.minReps >= prev.minReps) break;
+      drops++;
+    }
+    if (drops >= DROP_STEP_BACK && last.weightKg !== null && !assisted) { const kg = stepBack(last.weightKg); return done(kg, repsAt0(kg), 'step-back', 'dropped'); }
+    // A level with a faster jump (`experience.rep-jump`) takes it when there was clearly room, and then does not wait for a second session.
+    const jump = repJumpFor(plan?.experience);
+    const prev = comparable[comparable.length - 2];
+    const target = last.planned ?? (prev && prev.weightKg === last.weightKg ? prev.minReps : undefined);
+    const clearly = jump > 1 && target !== undefined && last.minReps >= target + clearMargin();
+    const fast = jump > 1 && (last.effort === 'plenty' || clearly);
+    if (last.effort !== 'plenty' && !clearly) {
+      if (comparable.length < MIN_COMPARABLE) return done(last.weightKg, reps, 'keep', 'few-sessions');
+      const before = comparable[comparable.length - 2];
+      const reached = (last.weightKg ?? 0) >= (before.weightKg ?? 0) && last.sets.every((r) => r >= before.minReps);
+      if (!reached) return done(last.weightKg, reps, 'keep', 'not-all-reps');
+    }
+    const path: Path = last.effort === 'plenty' ? 'plenty-left' : clearly ? (last.planned !== undefined ? 'clearly-more' : 'more-than-last') : last.effort === 'none' ? 'zero-left' : 'all-reps';
+    if (last.weightKg === null || last.minReps < range.max) return done(last.weightKg, fit(last.minReps + (fast ? jump : 1)), 'progress', path);
+    if (assisted) return done(last.weightKg, reps, 'keep', 'assisted');
+    const next = nextUp(last.weightKg, ladder);
+    // A large step: the reps start where the new weight allows at the same effort, at most `belowMin` under the range.
+    const allowed = repsAt(last.weightKg, last.minReps, next);
+    // Without room below the range (a person who starts): the weight stays and the reps climb above the range until the step fits.
+    if (isLargeStep(last.weightKg, next) && allowed < range.min - belowMin) return done(last.weightKg, last.minReps + (fast ? jump : 1), 'progress', path);
+    const start = isLargeStep(last.weightKg, next) ? Math.min(range.min, Math.max(1, range.min - belowMin, allowed)) : range.min;
+    return done(next, start, 'progress', path);
   }
-  const comparable = sessions.filter((s) => nowMs - s.ms <= COMPARABLE_DAYS * DAY_MS);
-  // Fewer reps against the session before at exactly the same weight, several times in a row: the weight is too much for now.
-  // A weight rise resets the reps to the range's start by design, so it is no drop.
-  let drops = 0;
-  for (let i = comparable.length - 1; i >= 1; i--) {
-    const [prev, cur] = [comparable[i - 1], comparable[i]];
-    if (cur.weightKg === null || cur.weightKg !== prev.weightKg || cur.minReps >= prev.minReps) break;
-    drops++;
-  }
-  if (drops >= DROP_STEP_BACK && last.weightKg !== null && !assisted) { const kg = stepBack(last.weightKg); return done(kg, repsAt0(kg), 'step-back', 'dropped'); }
-  // A level with a faster jump (`experience.rep-jump`) takes it when there was clearly room, and then does not wait for a second session.
-  const jump = repJumpFor(plan?.experience);
-  const prev = comparable[comparable.length - 2];
-  const target = last.planned ?? (prev && prev.weightKg === last.weightKg ? prev.minReps : undefined);
-  const clearly = jump > 1 && target !== undefined && last.minReps >= target + clearMargin();
-  const fast = jump > 1 && (last.effort === 'plenty' || clearly);
-  if (last.effort !== 'plenty' && !clearly) {
-    if (comparable.length < MIN_COMPARABLE) return done(last.weightKg, reps, 'keep', 'few-sessions');
-    const before = comparable[comparable.length - 2];
-    const reached = (last.weightKg ?? 0) >= (before.weightKg ?? 0) && last.sets.every((r) => r >= before.minReps);
-    if (!reached) return done(last.weightKg, reps, 'keep', 'not-all-reps');
-  }
-  const path: Path = last.effort === 'plenty' ? 'plenty-left' : clearly ? (last.planned !== undefined ? 'clearly-more' : 'more-than-last') : last.effort === 'none' ? 'zero-left' : 'all-reps';
-  if (last.weightKg === null || last.minReps < range.max) return done(last.weightKg, fit(last.minReps + (fast ? jump : 1)), 'progress', path);
-  if (assisted) return done(last.weightKg, reps, 'keep', 'assisted');
-  const next = nextUp(last.weightKg, ladder);
-  // A large step: the reps start where the new weight allows at the same effort, at most `belowMin` under the range.
-  const allowed = repsAt(last.weightKg, last.minReps, next);
-  // Without room below the range (a person who starts): the weight stays and the reps climb above the range until the step fits.
-  if (isLargeStep(last.weightKg, next) && allowed < range.min - belowMin) return done(last.weightKg, last.minReps + (fast ? jump : 1), 'progress', path);
-  const start = isLargeStep(last.weightKg, next) ? Math.min(range.min, Math.max(1, range.min - belowMin, allowed)) : range.min;
-  return done(next, start, 'progress', path);
 }
 
 /** Whether the run of sessions at `last`'s weight (ending with `last`) started with a large step up from the session before it. */
