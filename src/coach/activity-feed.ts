@@ -3,6 +3,8 @@ import path from 'node:path';
 import { overlapsByHalf, trainingSessions, type TrainingInput, type TrainingSession } from './all-training';
 import { dateKey } from './day-load';
 import { kindOf } from './activities-export';
+import { enteredOf, enteredSessions } from './entered';
+import type { TrackedRecord } from '../shared/records';
 import type { Sport } from '../shared/week-plan';
 import { writeJsonAtomic } from '../shared/node/atomic-write';
 
@@ -18,14 +20,15 @@ const RUNNING = /run/i;
 
 export type ManualRun = { id: string; startMs: number; durationS: number };
 
-/** Every activity from every source, each once: rides, strength (app and Hevy), Garmin, and runs entered in the app. */
-export const allActivities = (input: TrainingInput & { manualRuns?: ManualRun[] | null }): TrainingSession[] => {
+/** Every activity from every source, each once: rides, strength (app and Hevy), Garmin, runs and trainings entered in the app. */
+export const allActivities = (input: TrainingInput & { manualRuns?: ManualRun[] | null; entries?: TrackedRecord[] | null }): TrainingSession[] => {
   const sessions = trainingSessions(input);
   for (const r of input.manualRuns ?? []) {
     // A run entered by hand that Garmin recorded as well counts once, as the Garmin one.
     if ((input.activities ?? []).some((a) => RUNNING.test(a.sport) && overlapsByHalf(a, r))) continue;
     sessions.push({ key: `lauf-${r.id}`, source: 'andere', title: null, sport: 'running', startMs: r.startMs, minutes: r.durationS / 60 });
   }
+  sessions.push(...enteredSessions(enteredOf(input.entries ?? [], sessions)));
   return sessions;
 };
 

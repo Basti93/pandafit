@@ -35,6 +35,7 @@ export function openProposals(thread: Thread, plans: TrackedRecord[], changeRecs
     if (m.drift) { const r = blockRecs.find((x) => x.id === m.drift && !x.deleted); return !!r && readBlock(r.body)?.state === 'active' && driftAnswer(thread, m, blockRecs) === null; }
     if (m.askPush) return proposalAnswer(thread, m.id) === null;
     if (m.askExperience) return proposalAnswer(thread, m.id) === null;
+    if (m.trainings) return proposalAnswer(thread, m.id) === null;
     return false;
   });
 }

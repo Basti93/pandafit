@@ -1,4 +1,5 @@
 import type { TrackedRecord } from './records';
+import { MAX_CLAIMS, readClaim, type TrainingClaim } from './activity-entry';
 import { PUSHES, type Push } from './personal';
 import { isExperience, type Experience } from './experience';
 import { ruleNumber } from './training-policy';
@@ -39,6 +40,8 @@ export type ChatMessage = {
   /** Written during this open workout: the coach answers about the rest of it. */
   inWorkout?: string;
   workoutChange?: WorkoutChange;
+  /** Trainings the person told about that are not recorded; the card offers to enter them. */
+  trainings?: TrainingClaim[];
   /** The id of the `change` record (a change for the next workout) this message proposes. */
   nextChange?: string;
   /** The id of the `rule` record (a rule or goal change) this message proposes. */
@@ -96,6 +99,10 @@ export function readChat(x: unknown): ChatMessage | null {
   if (typeof x.drift === 'string') m.drift = x.drift;
   if (typeof x.endBlock === 'string') m.endBlock = x.endBlock;
   if (x.askPush === true) m.askPush = true;
+  if (Array.isArray(x.trainings)) {
+    const l = x.trainings.slice(0, MAX_CLAIMS).flatMap((c) => readClaim(c) ?? []);
+    if (l.length > 0) m.trainings = l;
+  }
   if (x.pushChange !== undefined) { const c = readPushChange(x.pushChange); if (!c) return null; m.pushChange = c; }
   if (x.askExperience === true) m.askExperience = true;
   if (x.experienceChange !== undefined) { const c = readExperienceChange(x.experienceChange); if (!c) return null; m.experienceChange = c; }

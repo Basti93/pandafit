@@ -1119,6 +1119,18 @@ describe('next steps for the latest workout', () => {
   });
 });
 
+describe('the last sessions for the chat during a workout', () => {
+  it('gives per exercise the last three sessions and the suggestion with its reason; an exercise without history is left out', async () => {
+    const h = harness();
+    await h.coach.templateList(ID);
+    const recent = h.coach.recentOf(ID, ['cp', 'never-done']);
+    expect(Object.keys(recent)).toEqual(['cp']);
+    expect(recent['cp']!.letzte.length).toBeLessThanOrEqual(3);
+    expect(recent['cp']!.letzte.at(-1)).toMatchObject({ datum: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), saetze: expect.arrayContaining([expect.objectContaining({ kg: 40 })]) });
+    expect(recent['cp']!.vorschlag).toEqual({ kg: 40, wdh: 9, grund: 'weil du alle Wiederholungen geschafft hast' });
+  });
+});
+
 describe('what the coach changed ("Zuletzt geändert")', () => {
   const heavy = (): StrengthWorkout[] => [
     wk(14, 'w14', [{ t: 'cp', kg: 40, reps: 12 }, { t: 'lr', kg: 50, reps: 8 }]),

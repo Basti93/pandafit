@@ -1,4 +1,4 @@
-import { CHAT_SYSTEM_PROMPT, WORKOUT_SYSTEM_PROMPT, ChatCoach, answerSchema } from '../../../src/coach/chat/chat-coach';
+import { CHAT_SYSTEM_PROMPT, REVIEW_SYSTEM_PROMPT, WORKOUT_SYSTEM_PROMPT, ChatCoach, answerSchema, clip } from '../../../src/coach/chat/chat-coach';
 import { ClaudeError } from '../../../src/coach/claude-client';
 import { chatThread } from '../../../src/shared/chat';
 import type { RecordKind, TrackedRecord } from '../../../src/shared/records';
@@ -121,6 +121,19 @@ describe('in a workout', () => {
     const [m] = replies(s);
     expect(m).toMatchObject({ inWorkout: 'w1', replyTo: 'r1', workoutChange: { workoutId: 'w1', ops: [{ op: 'swap', ex: 'e1', to: 'pf-chest-press-machine' }] } });
     expect(m!.text).toContain('Das geht nicht, weil die Übung nicht mehr da ist.');
+  });
+  it('gets the last sessions of each exercise, so Bo can name them', async () => {
+    const s = store([workout(), rider('r1', 'Was hatte ich beim letzten Mal?', NOW - 1000, { inWorkout: 'w1' })]);
+    let prompt = '';
+    const c = new ChatCoach({
+      store: s as never, nowMs: () => NOW, newId: () => `c${++n}`,
+      recentStrength: (_id, ids) => Object.fromEntries(ids.map((i) => [i, { letzte: [{ datum: '2026-10-28', saetze: [{ kg: 57.5, wdh: 8 }] }] }])),
+      ask: (async (p: { prompt: string }) => { prompt = p.prompt; return { text: '57,5 kg.' }; }) as never,
+    });
+    await c.tick('p');
+    expect(prompt).toContain('"datum":"2026-10-28"');
+    expect(prompt).toContain('"kg":57.5');
+    expect(WORKOUT_SYSTEM_PROMPT).toContain('erfinde nichts');
   });
   it('says in words when no op fits, instead of dropping it silently', async () => {
     const s = store([workout(), rider('r1', 'Bank ist belegt', NOW - 1000, { inWorkout: 'w1' })]);
@@ -672,4 +685,46 @@ describe('Intensitätsansicht im Chat', () => {
     await c.tick('p');
     expect(calls).toEqual(['muskeln']);
   });
+});
+
+describe('a reported training that is not recorded', () => {
+  const answer = (trainings: object[]) => async () => ({ text: 'Stark.', proposal: null, riderAskedForMore: false, trainings });
+  const claim = (date: string, sport = 'swim') => ({ sport, date, minutes: 40 });
+  it('is offered to enter; one without minutes, in the future or too old is not', async () => {
+    const s = store([rider('r1', 'Gestern war ich 40 Minuten schwimmen')]);
+    await coach(s, answer([claim('2026-11-03'), { sport: 'gym', date: '2026-11-02' }, claim('2026-11-05'), claim('2026-08-01')])).tick('p');
+    expect(replies(s)[0]!.trainings).toEqual([claim('2026-11-03')]);
+  });
+  it('is never entered twice for a sport and day', async () => {
+    const s = store([rider('r1', 'Am Dienstag war ich schwimmen und radeln'), { kind: 'entry', id: 'e-x-0', updatedMs: 1, deleted: false, body: { sport: 'swim', startMs: NOW - 86_400_000, minutes: 30 } }]);
+    const c = new ChatCoach({
+      store: s as never, nowMs: () => NOW, newId: () => `c${++n}`, ask: answer([claim('2026-11-03'), claim('2026-11-03', 'bike')]) as never,
+      recorded: () => [{ key: 'garmin-1', source: 'andere', title: null, sport: 'cycling', startMs: NOW - 86_400_000, minutes: 45 }],
+    });
+    await c.tick('p');
+    const [m] = replies(s);
+    expect(m!.trainings).toBeUndefined();
+    expect(m!.text).toContain('deshalb trage ich nichts doppelt ein');
+  });
+});
+
+test('the prompts of the chat and of the week conversation tell planned from done', async () => {
+  const plan: TrackedRecord = { kind: 'weekplan', id: '2026-11-02', updatedMs: 1, deleted: false, body: { weekStart: '2026-11-02', fromMessage: 'c', acceptedMs: 1, days: days('2026-11-02', [0]) } };
+  const prompts: string[] = [];
+  const ask = async ({ prompt }: { prompt: string }) => { prompts.push(prompt); return { text: 'Ok.', proposal: null }; };
+  await coach(store([plan, rider('r1', 'Wie war meine Woche?')]), ask).tick('p');
+  await coach(store([plan]), ask).openWeek('p');
+  expect(prompts).toHaveLength(2);
+  for (const p of prompts) {
+    expect(p).toContain('"art":"nur geplant"');
+    expect(p).toContain('letzteTage ist, was wirklich gemacht wurde.');
+  }
+  expect(CHAT_SYSTEM_PROMPT).toContain('nenne ausschließlich Gemachtes');
+});
+
+test('a review text that is too long is cut at a sentence end, else at a word', () => {
+  expect(clip('Du warst dran. Nächste Woche bist du in der zweiten Runde.', 30)).toBe('Du warst dran.');
+  expect(clip('Ab der 3. Woche wird es z. B. etwas schwerer für dich.', 40)).toBe('Ab der 3. Woche wird es z. B. etwas…');
+  expect(clip('Kurz und gut.', 30)).toBe('Kurz und gut.');
+  expect(REVIEW_SYSTEM_PROMPT).toContain('opening und nextWeeks je 300');
 });
