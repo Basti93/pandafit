@@ -67,6 +67,7 @@ Stand 06.11.2026. Diese Seite ersetzt die parallelen Listen „Auftrag 0–12“
 | ✅ | **Rollender Essensplan** | Bo hält immer die nächsten sieben Tage geplant, egal an welchem Wochentag; die Einkaufsliste zeigt, was dafür noch fehlt, und Gekauftes bleibt abgehakt, bis es gegessen ist; „Neu planen“ plant ab morgen neu und verbraucht, was schon da ist. Plan: `docs/superpowers/plans/2026-11-19-rollender-essensplan.md`. | Samstagsplan um 6:00, Wochen-Umschalter im Einkauf |
 | ✅ | **Lücken aus Chats und Trainings** | Ein veralteter Vergleich senkt das Gewicht nicht mehr, Bo nennt im Training die letzten Werte, fragt nach stillen Beschwerden, trägt gemeldete Trainings auf Wunsch ein, verwechselt Plan und Gemachtes nicht und kürzt nicht mitten im Satz. | Prüfung 12/2026 |
 | ✅ | **Training bequemer** | Im Supersatz scrollt die Seite wieder, und ein Tipp zeigt die Partnerübung. Jede Übung unter „Danach“ lässt sich über „⋯“ ändern, ohne dass der Fokus, die Pause oder die Stelle auf der Seite wechseln. Entfernen und Tauschen lassen sich rückgängig machen. | „Im Wechsel mit …“; Rückfrage beim Entfernen ohne erledigte Sätze |
+| ✅ | **Routinen aus Gewohnheiten** | Nach dem Training fragt die App höchstens einmal, ob eine wiederholte eigene Wahl bleiben soll: neue Routine, Routine anpassen oder Wunsch an Bo. Übernehmen, Nein danke und Rückgängig; Bo kennt die Routinen als Hinweis. | Wunsch Dezember 2026 |
 
 Die Reihenfolge folgt dem Nutzen: A–C machen die Kraftdaten verlässlich, D ist die Voraussetzung dafür, dass E–H dem Coach mehr erlauben.
 
@@ -129,6 +130,7 @@ Fällt weg: Tage/Einkauf-Umschalter, „In den Plan“-Sheet. Nicht dabei: neue 
 Fällt weg: Panda und Maus auf dem Rad. Nicht dabei: neue Posen-Animationen.
 
 ## Parkplatz
+- Nach gemeinsam geschlossenen verschachtelten Fenstern bewirkt ein Druck auf „Zurück“ im Browser wahrscheinlich nichts (aus dem Code gelesen, nicht nachgestellt).
 - Aus Rollender Essensplan 19.11.:
   - Der Hinweis „Bo war gerade nicht erreichbar“ bleibt an einer Woche stehen, auch wenn ein späteres Auffüllen gelingt.
   - Häkchen bei kleinen Mengen (EL, TL, Prise) wandern beim Neuplanen nicht zu den neuen Gerichten.
