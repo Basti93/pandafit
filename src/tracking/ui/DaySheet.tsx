@@ -4,7 +4,8 @@ import { dayMonthLongOfKey, localDayKey, weekdayOfKey } from '../../shared/dates
 import { addDays, hasSport, planFor } from '../../shared/week-plan';
 import { readPlan } from '../../shared/plan-body';
 import type { TrackingPort } from '../ports';
-import { activitiesOn, activityText, doneDays, mergedActivities } from './done-days';
+import { activitiesOn, activityText, dayDone, doneDays, mergedActivities } from './done-days';
+import { DayMove } from './DayMove';
 import { usePortRecords } from './hooks';
 import { Sheet } from './kit';
 import { planDayLabel, runText } from './plan-text';
@@ -32,6 +33,8 @@ export function DaySheet({ port, date, now, spontaneous, onClose }: { port: Trac
     return w ? bodyOf('workout', w).exercises.map((e) => e.title) : [];
   };
   const doneAny = (items?.length ?? 0) > 0 || doneMobility;
+  // Only once everything done is read, so a finished day never looks open for a moment.
+  const loaded = activities !== null && workouts !== null && mobility !== null && weekplans !== null;
 
   // Today shows only the open parts of the plan: a finished strength day does not show the strength plan again.
   const planOn = (d: string) => {
@@ -74,6 +77,7 @@ export function DaySheet({ port, date, now, spontaneous, onClose }: { port: Trac
             {gym.exercises.length > 0 && <p className="muted tk-clamp">{gym.exercises.map((e) => e.title).join(', ')}</p>}
           </>
         )}
+        {future && !spontaneous && loaded && <DayMove port={port} date={date} now={now} weekplans={weekplans} movable={(d) => d >= today && !dayDone(d, merged, mobility)} />}
         {future && !plan && runs.length === 0 && !doneAny && <p className="muted">Für diesen Tag ist noch nichts geplant.</p>}
       </div>
     </Sheet>

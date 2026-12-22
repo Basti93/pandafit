@@ -87,3 +87,12 @@ export function activitiesOn(merged: { items: ActivityItem[]; known: boolean }, 
   if (!merged.known && items.length === 0) return null;
   return items;
 }
+
+/** Whether something was already done on a date (a training, also a running one, or mobility): such a day is not moved any more. */
+export function dayDone(date: string, merged: Merged, mobility: TrackedRecord[] | null): boolean {
+  if ((activitiesOn(merged, date)?.length ?? 0) > 0) return true;
+  return (mobility ?? []).some((r) => {
+    const ms = (r.body as { doneMs?: unknown } | null)?.doneMs;
+    return !r.deleted && typeof ms === 'number' && localDayKey(ms) === date;
+  });
+}
