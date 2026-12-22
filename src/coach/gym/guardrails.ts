@@ -13,7 +13,7 @@ import { MUSCLE_TARGETS, repRangeOf } from '../../shared/muscle-targets';
 import type { BalanceExercise } from '../../shared/muscle-balance';
 import { isolationGroupOf, isolationSessionsThisWeek, sessionSetsByGroup } from '../../shared/gym/session-limits';
 import { isExcluded, resolveCatalogEntry } from '../../shared/excluded';
-import { executionKey } from '../../shared/execution';
+import { executionKeyOf } from '../../shared/gym/limits-check';
 import { EXERCISES, type Exercise } from '../../shared/exercises';
 import { gymLimit, gymMinutes } from '../../shared/duration';
 
@@ -160,11 +160,7 @@ function checkExercise(ex: GymExercise, t: ExerciseTemplate, ctx: GymContext, re
   }
 }
 
-/** The execution key of an exercise, or null without a catalog entry; the entry is resolved the way the exclusion check does it. */
-export function executionKeyOf(e: { templateId: string; title: string }, ctx: GymContext): string | null {
-  const c = resolveCatalogEntry(e, ctx.catalog ?? [], ctx.links);
-  return c ? executionKey(c) : null;
-}
+export { executionKeyOf };
 const executionKeysOf = (exercises: GymExercise[], ctx: GymContext): string[] =>
   exercises.map((e) => executionKeyOf(e, ctx)).filter((k): k is string => k !== null);
 
