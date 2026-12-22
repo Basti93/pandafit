@@ -61,6 +61,13 @@ export const RULES: PolicyRule[] = [
   r('duration.set-work-s', 'gym', 'product', 'checked', 'Ein Satz dauert 40 Sekunden Arbeit, dazu kommt die Pause der Übung.', 'Dauerschätzung', active, { value: 40, unit: 's', where: ['src/shared/duration.ts'] }),
   r('duration.change-s', 'gym', 'product', 'checked', 'Ein Wechsel zur nächsten Übung kostet 60 Sekunden.', 'Dauerschätzung', active, { value: 60, unit: 's', where: ['src/shared/duration.ts'] }),
   r('duration.slack-pct', 'gym', 'product', 'checked', 'Ein Krafttraining darf die angegebene Zeit um 10 % überschreiten, danach ist es zu lang.', 'Zeitrahmen', active, { value: 10, unit: '%', where: ['src/coach/gym/guardrails.ts'] }),
+  r('duration.usual-percentile', 'gym', 'product', 'checked', 'Die übliche Länge ist das obere Viertel (75. Perzentil) der eigenen Krafttrainings, auf 5 Minuten gerundet. Sie ist eine Orientierung und kein Limit.', 'Zeitrahmen', active, { value: 75, unit: '%', where: ['src/shared/usual-duration.ts'] }),
+  r('duration.usual-count', 'gym', 'product', 'checked', 'Für die übliche Länge zählen höchstens die letzten 10 eigenen Krafttrainings.', 'Zeitrahmen', active, { value: 10, unit: 'Trainings', where: ['src/shared/usual-duration.ts'] }),
+  r('duration.usual-weeks', 'gym', 'product', 'checked', 'Für die übliche Länge zählen nur Trainings der letzten 8 Wochen.', 'Zeitrahmen', active, { value: 8, unit: 'Wochen', where: ['src/shared/usual-duration.ts'] }),
+  r('duration.usual-min-count', 'gym', 'product', 'checked', 'Unter 4 eigenen Krafttrainings gibt es keine übliche Länge.', 'Zeitrahmen', active, { value: 4, unit: 'Trainings', where: ['src/shared/usual-duration.ts'] }),
+  r('duration.usual-workout-min', 'gym', 'product', 'checked', 'Ein Training unter 10 Minuten zählt nicht für die übliche Länge.', 'Zeitrahmen', active, { value: 10, unit: 'Min', where: ['src/shared/usual-duration.ts'] }),
+  r('duration.usual-workout-max', 'gym', 'product', 'checked', 'Ein Training über 240 Minuten zählt nicht für die übliche Länge, es wurde wohl nicht beendet.', 'Zeitrahmen', active, { value: 240, unit: 'Min', where: ['src/shared/usual-duration.ts'] }),
+  r('duration.usual-longer-pct', 'gym', 'product', 'checked', 'Ist das nächste Training mehr als 15 % länger als üblich und keine Zeit eingestellt, fragt die App, ob Bo kürzer planen soll.', 'Zeitrahmen', active, { value: 15, unit: '%', where: ['src/shared/usual-duration.ts'] }),
 
   // What fits today (src/shared/today.ts): own product choices.
   r('today.hard-days-in-row', 'planner', 'product', 'checked', 'Nach zwei harten Tagen hintereinander ist der nächste Tag locker.', 'Heutiger Vorschlag', active, { value: 2, unit: 'Tage', where: ['src/shared/today.ts'] }),

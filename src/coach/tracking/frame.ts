@@ -1,7 +1,8 @@
 import type { TrackedRecord } from '../../shared/records';
 import { frameOf, type Frame } from '../../shared/frame';
 import { dateKey } from '../../shared/day-rating';
-import { hasSport, nextPlanDate, planFor } from '../../shared/week-plan';
+import { hasSport, planFor } from '../../shared/week-plan';
+import { gymPlanDate } from '../../shared/usual-duration';
 
 type Reader = { all(profileId: string, kind?: 'frame' | 'weekplan' | 'workout'): TrackedRecord[] };
 
@@ -21,8 +22,7 @@ export function gymPlanDateOf(store: Reader, profileId: string, todayDate: strin
     // A day whose strength session is already done needs no plan.
     const done = new Set([...store.all(profileId, 'workout').filter((r) => !r.deleted && isFinished(r.body)).map((r) => dateKey((r.body as { startMs: number }).startMs)), ...doneDates]);
     // Spontaneous: no week plan counts, the session is for today.
-    if (frameOf(store.all(profileId, 'frame'), todayDate).mode === 'spontaneous') return todayDate;
-    return nextPlanDate(store.all(profileId, 'weekplan'), todayDate, 'gym', (d) => done.has(d)) ?? todayDate;
+    return gymPlanDate(frameOf(store.all(profileId, 'frame'), todayDate).mode === 'spontaneous', store.all(profileId, 'weekplan'), done, todayDate);
   } catch { return todayDate; }
 }
 
