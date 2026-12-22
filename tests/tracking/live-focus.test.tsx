@@ -111,6 +111,17 @@ describe('the focus card', () => {
     expect(sets(map, 1)[1]!.doneMs).toBeNull(); // the partner stays open
   });
 
+  it('„Supersatz mit“ closes the menu and its list in one step and the page scrolls again', async () => {
+    const { port } = fakePort([rec(open2())]);
+    render(<WorkoutScreen port={port} {...ids} />);
+    await resume();
+    fireEvent.click(screen.getByRole('button', { name: 'Menü Bankdrücken' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Supersatz mit/ }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Supersatz mit' })).getByRole('button', { name: 'Rudern' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.body.style.overflow).toBe('');
+  });
+
   it('a double tap on Satz geschafft during a slow save confirms only the shown set', async () => {
     const { port, map, state } = fakePort([rec(open2())]);
     render(<WorkoutScreen port={port} {...ids} />);
