@@ -21,6 +21,7 @@ import { isExcluded } from '../../shared/excluded';
 import { EXERCISES, linkHevyTemplates, type Exercise } from '../../shared/exercises';
 import { FEDB_EXERCISES } from '../../shared/fedb';
 import { onePerSession } from '../../shared/history';
+import { usualGymMinutes } from '../../shared/usual-duration';
 import { LEG_COMPLAINT } from '../../shared/legs';
 import { routineHints } from '../../shared/gym/habits';
 import { effectivePush, goalOf, storedGoalOf } from '../../shared/personal';
@@ -580,6 +581,7 @@ export class GymCoach {
       const overrides = this.loadSteps(id);
       const excluded = this.excluded(id);
       const budget = this.deps.store ? gymBudgetOf(this.deps.store, id, dateKey(now), real.map((w) => dateKey(w.startMs))) : null;
+      const usual = budget === null ? usualGymMinutes(this.logged(id), now) : null;
       const avoidLegs = open.some((c) => LEG_COMPLAINT.test(c.text)) || this.deps.avoidLegs?.(id) === true;
       const goal = this.deps.store ? goalOfProfile(this.deps.store, id, dateKey(now)) : goalOf([], dateKey(now));
       // Computed once: the guardrail and the prompt must hold the same push.
@@ -607,7 +609,7 @@ export class GymCoach {
       });
       const review = this.deps.store ? latestReview(chatThread(this.deps.store.all(id, 'chat'))) : null;
       const ask = (rejection?: string) => this.deps.ask({
-        prompt: buildGymPrompt({ state: this.state(id), workouts: real, templates, nowMs: now, ...this.deps.bike(id), previous, wantNote, rejection, mobility: this.mobilityData(id), swaps: this.swapsTaken(id), catalog: this.catalog(id), ...(studio ? { studio } : {}), overrides, renames: this.studios(id).renames, bars: this.bars(id), excluded, ...(avoidLegs ? { avoidLegs: true } : {}), goal, push, experience, ...(this.deps.store ? { wishes: wishesOf(this.deps.store, id, 'gym') } : {}), ...(review ? { review } : {}), ...(this.deps.store ? { routines: routineHints(this.deps.store.all(id, 'routine'), this.catalog(id), excluded, this.state(id).links) } : {}), ...(section ? { abschnitt: section.prompt } : {}), ...(budget !== null ? { budgetMinutes: budget } : {}) }) + (this.deps.planHint?.(id) ?? ''),
+        prompt: buildGymPrompt({ state: this.state(id), workouts: real, templates, nowMs: now, ...this.deps.bike(id), previous, wantNote, rejection, mobility: this.mobilityData(id), swaps: this.swapsTaken(id), catalog: this.catalog(id), ...(studio ? { studio } : {}), overrides, renames: this.studios(id).renames, bars: this.bars(id), excluded, ...(avoidLegs ? { avoidLegs: true } : {}), goal, push, experience, ...(this.deps.store ? { wishes: wishesOf(this.deps.store, id, 'gym') } : {}), ...(review ? { review } : {}), ...(this.deps.store ? { routines: routineHints(this.deps.store.all(id, 'routine'), this.catalog(id), excluded, this.state(id).links) } : {}), ...(section ? { abschnitt: section.prompt } : {}), ...(budget !== null ? { budgetMinutes: budget } : {}), ...(usual !== null ? { usualMinutes: usual } : {}) }) + (this.deps.planHint?.(id) ?? ''),
         systemPrompt: GYM_SYSTEM_PROMPT, schema: gymAnswerJsonSchema,
       });
       let raw = await ask();
