@@ -105,6 +105,19 @@ function ownChanges(w: LoggedWorkout): Change[] {
   ];
 }
 
+/**
+ * The exercises the person chose for Bo's plan themselves, added or swapped in: the same choice counts whatever it replaced.
+ * An older workout does not say who swapped, so its swaps count only without any coach change in it.
+ */
+function picks(w: LoggedWorkout): Change[] {
+  const own = ownChanges(w).flatMap((c) => ('to' in c ? [c.to] : []));
+  const old = w.start || w.changes?.length ? [] : rowsOf(w).filter((e) => e.swappedIn && !planned(e) && doneSets(e).length > 0).map((e) => e.exerciseId);
+  return [...new Set([...own, ...old])].map((to) => ({ op: 'add', to }));
+}
+/** What counts as repeated: for Bo's plan the exercise chosen, for a routine the exact change. */
+const changesFor = (w: LoggedWorkout, target: string): Change[] =>
+  target === 'plan' ? [...ownChanges(w).filter((c) => c.op !== 'add'), ...picks(w)] : ownChanges(w);
+
 const similarity = (a: ReadonlySet<string>, b: ReadonlySet<string>): number => {
   const both = [...a].filter((x) => b.has(x)).length;
   return both === 0 ? 0 : both / (a.size + b.size - both);
@@ -165,9 +178,10 @@ function changeSuggestion(i: HabitInput, earlier: LoggedWorkout[], mayAdd: (id: 
   const me = i.workout;
   const target = targetOf(me);
   if (!target) return null;
-  const same = earlier.filter((w) => targetOf(w) === target).map((w) => ({ w, keys: new Set(ownChanges(w).map(keyOf)) }));
-  const order = { add: 0, swap: 1, remove: 2 };
-  const candidates = ownChanges(me)
+  const same = earlier.filter((w) => targetOf(w) === target).map((w) => ({ w, keys: new Set(changesFor(w, target).map(keyOf)) }));
+  // The exact swap says more than the exercise alone.
+  const order = { swap: 0, add: 1, remove: 2 };
+  const candidates = changesFor(me, target)
     .map((c) => ({ c, seen: same.filter((s) => s.keys.has(keyOf(c))).map((s) => s.w) }))
     .filter((x) => x.seen.length + 1 >= ruleNumber('habit.change-repeats'))
     .sort((a, b) => (b.seen[0]?.endMs ?? 0) - (a.seen[0]?.endMs ?? 0) || order[a.c.op] - order[b.c.op] || keyOf(a.c).localeCompare(keyOf(b.c)));
@@ -177,11 +191,14 @@ function changeSuggestion(i: HabitInput, earlier: LoggedWorkout[], mayAdd: (id: 
   for (const { c, seen } of candidates) {
     const id = idFor(target === 'plan' ? `wish|${keyOf(c)}` : `adjust|${target}|${keyOf(c)}`);
     if (answered.has(id)) continue;
+    // Answered as a swap: the same exercise is not asked about again.
+    if (target === 'plan' && c.op === 'add' && ownChanges(me).some((x) => x.op === 'swap' && x.to === c.to && answered.has(idFor(`wish|${keyOf(x)}`)))) continue;
     const to = 'to' in c ? { id: c.to, title: titleOf(c.to) } : null;
     const from = 'from' in c ? { id: c.from, title: titleOf(c.from) } : null;
     if (to && !mayAdd(to.id, to.title)) continue;
     const n = times(seen.length + 1);
-    const said = c.op === 'add' ? `Du hast zuletzt ${n} ${to!.title} ergänzt.` : c.op === 'swap' ? `Du hast zuletzt ${n} ${from!.title} gegen ${to!.title} getauscht.` : `Du hast zuletzt ${n} ${from!.title} entfernt.`;
+    const added = c.op === 'add' && [me, ...seen].every((w) => ownChanges(w).some((x) => keyOf(x) === keyOf(c)));
+    const said = c.op === 'add' ? `Du hast zuletzt ${n} ${to!.title} ${added ? 'ergänzt' : 'selbst ausgesucht'}.` : c.op === 'swap' ? `Du hast zuletzt ${n} ${from!.title} gegen ${to!.title} getauscht.` : `Du hast zuletzt ${n} ${from!.title} entfernt.`;
     if (target === 'plan') {
       // Leaving something out of Bo's plan stays between the person and the chat.
       if (c.op === 'remove') continue;

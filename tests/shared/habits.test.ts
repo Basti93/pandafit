@@ -68,6 +68,21 @@ describe('the same change made twice', () => {
   const routineStart = (ids: string[]): WorkoutStart => ({ from: 'routine', routineId: 'r1', ids });
   const mine = routine('r1', 'Oberkörper', [PRESS, FLY]);
 
+  it('counts the exercise chosen for Bo\'s plan, whatever it replaced, also in older workouts without a coach change', () => {
+    const swapDay = (id: string, day: number, from: string): LoggedWorkout => ({ ...habitDay(id, day, planStart([PRESS, from]), [PRESS, ROW]), swaps: [{ from, to: ROW }] });
+    const s = suggestHabit(input([swapDay('a', 1, LAT), swapDay('b', 4, FLY)]))!;
+    expect(s).toMatchObject({ kind: 'wish', wish: expect.stringContaining('Gern öfter einplanen') });
+    expect(s.text).toContain('zweimal');
+    expect(s.text).toContain('selbst ausgesucht');
+    const old = (id: string, day: number, patch: Partial<LoggedWorkout> = {}): LoggedWorkout => {
+      const press = exercise(PRESS);
+      return workout(id, day, [{ ...press, sets: press.sets.map((x) => ({ ...x, plannedKg: 40 })) }, { ...exercise(ROW), swappedIn: true } as LoggedExercise], patch);
+    };
+    expect(suggestHabit(input([old('a', 1), old('b', 4)]))?.kind).toBe('wish');
+    const coach = { changes: [{ id: 'c', atMs: T0, prior: [], pos: [], after: [] }] };
+    expect(suggestHabit(input([old('a', 1, coach), old('b', 4)]))).toBeNull();
+  });
+
   it('adds an exercise to the routine it was added to, only from the second time', () => {
     const ws = [habitDay('a', 1, routineStart([PRESS, FLY]), [PRESS, FLY, ROW]), habitDay('b', 4, routineStart([PRESS, FLY]), [PRESS, FLY, ROW])];
     expect(suggestHabit(input(ws.slice(1), { routines: [mine] }))).toBeNull();
