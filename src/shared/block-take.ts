@@ -69,7 +69,9 @@ export function blockUndoWrites(o: { block: TrackedRecord; frame: readonly Track
     const have = storedWeek(o.plans, week.weekStart);
     // Restored by an undo that stopped on the way: the retry leaves it as it is.
     if (have && isObj(have.body) && (have.deleted ? have.body.takenFrom === taken : have.body.undoneFrom === taken)) continue;
-    if (!have || have.deleted || !isObj(have.body) || have.body.takenFrom !== taken || JSON.stringify(have.body.days) !== JSON.stringify(week.days)) return { refused: BLOCK_UNDO_REFUSED };
+    // A plan taken before the days carried their template has the same days without it.
+    const same = (days: unknown): boolean => JSON.stringify((have?.body as Record<string, unknown> | undefined)?.days) === JSON.stringify(days);
+    if (!have || have.deleted || !isObj(have.body) || have.body.takenFrom !== taken || (!same(week.days) && !same(week.days.map(({ template: _t, ...d }) => d)))) return { refused: BLOCK_UNDO_REFUSED };
     const prior = isObj(have.body.prior) ? plain(have.body.prior) : null;
     restores.push({ kind: 'weekplan', id: week.weekStart, updatedMs: above(o.nowMs, have), deleted: prior === null, body: prior ? { ...prior, undoneFrom: taken } : have.body });
   }

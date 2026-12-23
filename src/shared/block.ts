@@ -55,7 +55,7 @@ function readDay(x: unknown, templates: number): BlockDay | null {
 }
 
 const toPlanDays = (rhythm: BlockDay[], monday: string): PlanDay[] =>
-  rhythm.map((d, i) => ({ date: addDays(monday, i), sport: d.sport, hardness: d.hardness, fixed: false, ...(d.legs !== undefined ? { legs: d.legs } : {}), ...(d.long !== undefined ? { long: d.long } : {}) }));
+  rhythm.map((d, i) => ({ date: addDays(monday, i), sport: d.sport, hardness: d.hardness, fixed: false, ...(d.legs !== undefined ? { legs: d.legs } : {}), ...(d.long !== undefined ? { long: d.long } : {}), ...(d.template !== undefined ? { template: d.template } : {}) }));
 
 /** The body of a `block` record, or null for anything else. */
 export function readBlock(body: unknown): BlockBody | null {
@@ -138,8 +138,12 @@ export function blockWeeks(b: BlockBody): WeekProposal[] {
   });
 }
 
-/** The template of the rhythm day of a date; on a day without one, that of the next day in the rhythm that has one. */
-export function templateFor(b: BlockBody, planDate: string): BlockTemplate | null {
+/**
+ * The template of a date: the one its plan day holds (`day`, it moves with a swapped day), else that of the rhythm day; on a
+ * day without one, that of the next day in the rhythm that has one.
+ */
+export function templateFor(b: BlockBody, planDate: string, day?: PlanDay | null): BlockTemplate | null {
+  if (day?.template !== undefined && b.templates[day.template]) return b.templates[day.template]!;
   const i = weekdayIndex(planDate);
   for (let k = 0; k < 7; k++) {
     const t = b.rhythm[(i + k) % 7]?.template;
@@ -163,7 +167,7 @@ export function blockLine(b: BlockBody | null, today: string, plans: readonly Tr
     if (doneDays.has(d)) continue;
     const plan = planFor([...plans], d);
     if (!plan || !hasSport(plan, 'gym')) continue;
-    const template = templateFor(b, d);
+    const template = templateFor(b, d, plan);
     if (template) return d === today ? `${head} Heute kommt ${template.name}.` : `${head} Als Nächstes kommt ${template.name} am ${WEEKDAY_LABEL[weekdayIndex(d)]}.`;
   }
   return head;

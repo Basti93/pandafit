@@ -3,7 +3,7 @@ import type { StrengthWorkout } from '../hevy';
 import { isAssisted, LEG_MUSCLES, recentLegWork, stagnates, suggestNext } from './history';
 import { hardSetsOf, musclesOfFrom } from './pre-fatigue';
 import { activeBlock, blockWeek } from '../../shared/block';
-import { addDays } from '../../shared/week-plan';
+import { addDays, planFor } from '../../shared/week-plan';
 import { strengthFacts, type StrengthFacts } from './review-facts';
 import { muscleChartOf } from './muscle-volume';
 import type { MuscleChart } from '../../shared/muscle-chart';
@@ -196,7 +196,7 @@ export class GymCoach {
   }
   /**
    * The fixed section on the day the plan is for (the next open gym day of the week plan in week mode, else today), for the
-   * guardrail and the prompt; null outside a section. That day's template is that of the rhythm day; on a day without one it is
+   * guardrail and the prompt; null outside a section. That day's template is the one its plan day holds, else that of the rhythm day; on a day without one it is
    * the one after the template trained last in the section (a missed session is never made up).
    */
   private section(id: string, real: StrengthWorkout[], templates: ExerciseTemplate[], now: number, open: Complaint[], avoidLegs: boolean, excluded: Set<string>): { block: NonNullable<GymContext['block']>; prompt: NonNullable<PromptInput['abschnitt']> } | null {
@@ -210,7 +210,9 @@ export class GymCoach {
     const hasCore = (w: StrengthWorkout, core: string): boolean => w.exercises.some((e) => isCoreExercise({ templateId: e.templateId ?? '', title: e.title }, core, { catalog, links }));
     const inBlock = real.filter((w) => dateKey(w.startMs) >= b.start!).sort((a, c) => c.startMs - a.startMs);
     const weekday = (new Date(`${planDate}T00:00:00Z`).getUTCDay() + 6) % 7;
-    let index = b.rhythm[weekday]?.template;
+    // A swapped strength day carries its template in the week plan; the rhythm only knows the day's old place.
+    const planned = planFor(this.deps.store.all(id, 'weekplan'), planDate)?.template;
+    let index = planned !== undefined && b.templates[planned] ? planned : b.rhythm[weekday]?.template;
     if (index === undefined) {
       const overlap = (w: StrengthWorkout, i: number): number => b.templates[i]!.core.filter((c) => hasCore(w, c)).length;
       const best = (w: StrengthWorkout): number => b.templates.reduce((m, _, i) => (overlap(w, i) > overlap(w, m) ? i : m), 0);

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { activeBlock, blockLine, blockDates, blockId, blockRecord, blockWeek, blockWeeks, readBlock, templateFor, type BlockBody, type BlockDay } from '../../src/shared/block';
 import { validBody } from '../../src/web/validate';
+import { applyMove } from '../../src/shared/week-move';
 
 const day = (sport: BlockDay['sport'], hardness: BlockDay['hardness'], extra: Partial<BlockDay> = {}): BlockDay => ({ sport, hardness, ...extra });
 const RHYTHM: BlockDay[] = [
@@ -145,6 +146,12 @@ describe('blockLine', () => {
     const b = block();
     expect(blockLine(b, '2026-12-09', plans(b), ['2026-12-09'])).toBe('Woche 2 von 4 im festen Abschnitt. Als Nächstes kommt Oberkörper A am Montag.');
     expect(blockLine(b, '2026-12-07', plans(b), ['2026-12-07'])).toBe('Woche 2 von 4 im festen Abschnitt. Als Nächstes kommt Unterkörper B am Mittwoch.');
+  });
+  it('names the template a swapped strength day holds now', () => {
+    const b = block();
+    const swapped = plans(b).map((r) => (r.id === '2026-12-07' ? { ...r, body: { ...r.body, days: applyMove(r.body.days, { kind: 'swap', a: '2026-12-07', b: '2026-12-09' }) } } : r));
+    expect(blockLine(b, '2026-12-07', swapped)).toBe('Woche 2 von 4 im festen Abschnitt. Heute kommt Unterkörper B.');
+    expect(blockLine(b, '2026-12-08', swapped)).toBe('Woche 2 von 4 im festen Abschnitt. Als Nächstes kommt Oberkörper A am Mittwoch.');
   });
   it('leaves out the next day when no plan has one', () => {
     expect(blockLine(block(), '2026-12-08', [])).toBe('Woche 2 von 4 im festen Abschnitt.');
