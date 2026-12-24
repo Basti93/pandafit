@@ -14,7 +14,8 @@ export const MAX_ALSO_MINUTES = 90;
 export const validAlsoMinutes = (x: unknown): number | undefined => (typeof x === 'number' && Number.isInteger(x) && x >= MIN_ALSO_MINUTES && x <= MAX_ALSO_MINUTES ? x : undefined);
 /** The minutes of a second session as words: "15 Min.". */
 export const minutesText = (p: AlsoPart): string => (p.minutes ? `${p.minutes} Min.` : '');
-export type PlanDay = { date: string; sport: Sport; hardness: Hardness; fixed: boolean; legs?: boolean; long?: boolean; note?: string; also?: AlsoPart };
+/** `template`: on a strength day of a fixed section, the index of the section's template the day holds; it moves with the day. */
+export type PlanDay = { date: string; sport: Sport; hardness: Hardness; fixed: boolean; legs?: boolean; long?: boolean; template?: number; note?: string; also?: AlsoPart };
 export type WeekProposal = { weekStart: string; days: PlanDay[] };
 /** The `weekplan` record, id = weekStart. Written only by the rider's device when they take a proposal. */
 export type WeekPlanBody = WeekProposal & { fromMessage: string; acceptedMs: number; takenFrom?: string; prior?: Record<string, unknown>; baseMs?: number };
@@ -80,6 +81,7 @@ export function parseProposal(x: unknown): WeekProposal | null {
     const day: PlanDay = { date: dates[i]!, sport: d.sport as Sport, hardness: d.hardness as Hardness, fixed: d.fixed === true };
     if (d.legs === true) day.legs = true; else if (d.legs === false) day.legs = false;
     if (d.long === true) day.long = true;
+    if (day.sport === 'gym' && typeof d.template === 'number' && Number.isInteger(d.template) && d.template >= 0) day.template = d.template;
     // Never rest plus something, never the same sport twice, never two hard parts; such a second part is left out.
     if (isObj(d.also) && SPORTS.includes(d.also.sport as Sport) && HARDNESSES.includes(d.also.hardness as Hardness)
       && d.also.sport !== 'rest' && day.sport !== 'rest' && d.also.sport !== day.sport && !(day.hardness === 'hard' && d.also.hardness === 'hard')) {

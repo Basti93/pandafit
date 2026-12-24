@@ -19,6 +19,7 @@ import { mergeCatalog } from '../../../src/shared/catalog';
 import { studioRecord } from '../../../src/shared/studio';
 import { blockRecord, blockWeeks, type BlockBody } from '../../../src/shared/block';
 import type { TrackedRecord } from '../../../src/shared/records';
+import { applyMove } from '../../../src/shared/week-move';
 import { goalRecord } from '../../../src/shared/personal';
 import { linkRecord } from '../../../src/shared/exercise-links';
 import { EXERCISES, linkHevyTemplates } from '../../../src/shared/exercises';
@@ -1318,6 +1319,20 @@ describe('Abschnitt', () => {
     const evening = NOW + 8 * 3_600_000; // Monday 2026-11-02, 20:00
     const doneA = { ...wk(0, 'h3', [{ t: 'a1', kg: 40, reps: 10 }, { t: 'a2', kg: 40, reps: 10 }, { t: 'a3', kg: 40, reps: 10 }]), startMs: NOW + 3_600_000 };
     const { calls } = await runPlanned(evening, [...past(), doneA], planOf(['b1', 'b2', 'b3']));
+    expect(block(calls[0]!.prompt, 'abschnitt-nur-daten').vorlage).toBe('Unterkörper B');
+  });
+  it('plant nach dem Tausch zweier Krafttage die Vorlage, die der Tag jetzt trägt', async () => {
+    const store = new RecordStore({ dir: path.join(tmp, 'tracking') });
+    // Monday (Oberkörper A) and Thursday (Unterkörper B) swapped by hand, as moveWeekDays writes it.
+    const weeks = blockWeeks(body()).map((w): TrackedRecord => ({ kind: 'weekplan', id: w.weekStart, updatedMs: 1, deleted: false, body: { ...w, days: w.weekStart === '2026-11-02' ? applyMove(w.days, { kind: 'swap', a: '2026-11-02', b: '2026-11-05' }) : w.days, fromMessage: 'm1', acceptedMs: 1 } }));
+    store.putMany('p1', [blockRecord('block-m1', body(), NOW), ...weeks]);
+    const calls: Input[] = [];
+    const coach = new GymCoach({
+      dir, nowMs: () => NOW, store, ask: async (i) => { calls.push(i); return planOf(['b1', 'b2', 'b3']); },
+      workouts: () => past(), templates: async () => TPL, refreshTemplates: async () => TPL, ready: () => true,
+      bike: () => ({ summaries: [], complaints: [] }), complaint: () => {}, writer: () => null,
+    });
+    await coach.tick('p1');
     expect(block(calls[0]!.prompt, 'abschnitt-nur-daten').vorlage).toBe('Unterkörper B');
   });
   it('plant am Sonntag für den Montag der leichten Woche schon leicht', async () => {
