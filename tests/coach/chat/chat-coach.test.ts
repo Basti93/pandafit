@@ -1,6 +1,7 @@
 import { CHAT_SYSTEM_PROMPT, REVIEW_SYSTEM_PROMPT, WORKOUT_SYSTEM_PROMPT, ChatCoach, answerSchema, clip } from '../../../src/coach/chat/chat-coach';
 import { ClaudeError } from '../../../src/coach/claude-client';
 import { chatThread } from '../../../src/shared/chat';
+import { openProposals } from '../../../src/tracking/ui/chat-open';
 import type { RecordKind, TrackedRecord } from '../../../src/shared/records';
 import { weekDates } from '../../../src/shared/week-plan';
 
@@ -705,6 +706,17 @@ describe('a reported training that is not recorded', () => {
     const [m] = replies(s);
     expect(m!.trainings).toBeUndefined();
     expect(m!.text).toContain('deshalb trage ich nichts doppelt ein');
+  });
+  it('stands apart from a week plan in the same answer: entering it never takes or declines the plan', async () => {
+    for (const answerKey of ['takes', 'declines']) {
+      const s = store([rider('r1', 'Gestern war ich 40 Minuten schwimmen, plan mir bitte die nächste Woche.')]);
+      await coach(s, async () => ({ text: 'Stark. Hier ist deine Woche.', proposal: { weekStart: '2026-11-09', days: days('2026-11-09', [1, 3]) }, riderAskedForMore: false, trainings: [claim('2026-11-03')] })).tick('p');
+      const offer = replies(s).find((m) => m.trainings);
+      expect(offer?.trainings).toEqual([claim('2026-11-03')]);
+      s.put('p', rider('r2', 'Übernommen.', NOW, { [answerKey]: offer!.id }));
+      const open = openProposals(chatThread([...s.recs.values()]), [], [], [], '2026-11-02');
+      expect(open.map((m) => m.proposal?.weekStart)).toEqual(['2026-11-09']);
+    }
   });
 });
 
