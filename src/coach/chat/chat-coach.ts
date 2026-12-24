@@ -274,9 +274,14 @@ export class ChatCoach {
         const limit = e instanceof ClaudeError && e.kind === 'limit';
         answer = { role: 'coach', text: limit ? 'Mein Claude-Kontingent ist gerade aufgebraucht. Schreib mir später nochmal.' : 'Ich komme gerade nicht durch. Schreib mir gleich nochmal.', atMs: this.deps.nowMs(), failed: true };
       }
-      const { draft, ruleDraft, acceptsRule, ...msg } = answer;
+      const { draft, ruleDraft, acceptsRule, trainings, ...msg } = answer;
       const accepted = acceptsRule && !answer.failed ? this.acceptOpenRule(id, thread, waiting, now, msg) : false;
-      this.put(id, { ...msg, replyTo: waiting.id, ...(waiting.inWorkout ? { inWorkout: waiting.inWorkout } : {}) }, draft, accepted ? null : ruleDraft);
+      const rule = accepted ? null : ruleDraft;
+      const reply = { replyTo: waiting.id, ...(waiting.inWorkout ? { inWorkout: waiting.inWorkout } : {}) };
+      // The rider answers a message once: trainings beside another card get a message of their own (just before), so entering them never takes or declines the other.
+      const apart = !!trainings && !!(msg.proposal || draft || rule || msg.rule || msg.block || msg.endBlock);
+      if (apart) this.put(id, { role: 'coach', text: 'Soll ich das eintragen?', atMs: msg.atMs - 1, trainings, ...reply });
+      this.put(id, { ...msg, ...(trainings && !apart ? { trainings } : {}), ...reply }, draft, rule);
       return true;
     } catch { return false; } finally { this.busy.delete(id); }
   }
