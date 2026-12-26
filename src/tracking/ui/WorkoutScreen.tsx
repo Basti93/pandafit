@@ -119,9 +119,18 @@ export function WorkoutScreen({ port, plan = null, planMeta = null, account = 'l
       return true;
     } finally { starting.current = false; }
   }
+  // The reads before a start hold the same lock as begin: a second tap while they run makes no second workout.
+  // Null: a start is already under way. The lock is handed straight on to begin (no await in between).
+  async function prepareLocked(g: StartPlan) {
+    if (starting.current) return null;
+    starting.current = true;
+    try { return await prepareStart(port, g, { now, newId, catalog, studio, studios }); } finally { starting.current = false; }
+  }
   // A start from a plan: prepareStart, then begin; a finished workout whose change mark got lost is made up here.
   const startPlan = async (g: StartPlan): Promise<boolean> => {
-    const { workout, notice } = await prepareStart(port, g, { now, newId, catalog, studio, studios });
+    const prepared = await prepareLocked(g);
+    if (!prepared) return false;
+    const { workout, notice } = prepared;
     if (!(await begin(workout, notice))) return false;
     await markUsedNow(port, now);
     return true;
@@ -164,7 +173,8 @@ export function WorkoutScreen({ port, plan = null, planMeta = null, account = 'l
   const startNext = async (g: GymWorkout, also?: string | null) => {
     const d = draft;
     if (!d || d.exercises.length === 0) { if ((await startPlan(g)) && d) dropDraft(); return; }
-    const said = also !== undefined ? also : (await prepareStart(port, g, { now, newId, catalog, studio, studios })).also;
+    let said = also;
+    if (said === undefined) { const prepared = await prepareLocked(g); if (!prepared) return; said = prepared.also; }
     if (!(await begin(startFromDraft(d, now(), newId()), said))) return;
     setSheet(null);
     dropDraft();
