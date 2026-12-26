@@ -431,6 +431,26 @@ test('a double tap on start creates only one workout', async () => {
   expect(state.puts.filter((p) => p.kind === 'workout').map((p) => p.id)).toEqual(['id1']);
 });
 
+test('a second tap on "Training starten" while the plan is still read creates only one workout', async () => {
+  const plan: GymWorkout = { name: 'Plan', exercises: [{ templateId: 'pf-squat', title: 'Kniebeuge', restS: null, supersetId: null, notes: '', sets: [{ type: 'normal', weightKg: null, reps: 8 }] }] };
+  const { port, state, map } = fakePort();
+  // The reads of the second tap are slower: they finish after the first start has been saved and shown.
+  let hold: Promise<void> | null = null;
+  const list = port.list;
+  port.list = async (kind) => { const h = hold; if (h) await h; return list(kind); };
+  let n = 0;
+  render(<WorkoutScreen port={port} plan={plan} now={() => 100_000} newId={() => `id${++n}`} />);
+  const b = await screen.findByRole('button', { name: 'Training starten' });
+  fireEvent.click(b);
+  hold = new Promise((r) => setTimeout(r, 50));
+  fireEvent.click(b);
+  hold = null;
+  await screen.findByLabelText('Wiederholungen Satz 1');
+  await new Promise((r) => setTimeout(r, 200)); // the second tap's reads are long done
+  expect([...new Set(state.puts.filter((p) => p.kind === 'workout').map((p) => p.id))]).toEqual(['id1']);
+  expect(map.get('workout:id2')).toBeUndefined();
+});
+
 test('a copy finished on another device is announced, not reopened', async () => {
   const { port, map, notify } = fakePort([rec(open())]);
   render(<WorkoutScreen port={port} {...ids} />);
