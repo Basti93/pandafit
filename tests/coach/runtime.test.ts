@@ -219,10 +219,11 @@ test('a disconnect and a new login while a sync runs: the new tokens are sealed 
 test('a meal chat message from the Mac reaches the meal plan and gets its answer', async () => {
   const { runtime, ask } = make();
   subscribe(runtime);
-  const week = runtime.view('pa')!.meals!.currentWeek;
   runtime.handle({ type: 'meals-settings', profileId: 'pa', settings: { on: true } }, () => {});
-  runtime.handle({ type: 'meals-replan', profileId: 'pa', week }, () => {});
+  runtime.handle({ type: 'meals-replan', profileId: 'pa', week: runtime.view('pa')!.meals!.currentWeek }, () => {});
   await vi.waitFor(() => expect(runtime.view('pa')!.meals!.weeks.length).toBeGreaterThan(0));
+  // A replan starts tomorrow: on a Sunday only the next week has a plan.
+  const { week } = runtime.view('pa')!.meals!.weeks[0]!.plan;
   runtime.handle({ type: 'meals-chat', profileId: 'pa', week, text: 'Passt das so?' }, () => {});
   await vi.waitFor(() => expect(runtime.view('pa')!.meals!.chat[0]?.reply).toBeTruthy());
   expect((ask.mock.calls as unknown as [{ systemPrompt: string }][]).some(([i]) => i.systemPrompt === CHAT_SYSTEM_PROMPT)).toBe(true);
