@@ -18,6 +18,8 @@ import { pickSide, planFromRecipes, recipeDish, type Favourites } from './recipe
 import { RecipeStore, shownLink } from './recipe-store';
 import { ruleValues } from '../../shared/training-policy';
 import { buildMealPrompt, buildSwapPrompt, dishFrom, MEAL_SYSTEM_PROMPT, mealAnswerJsonSchema, mealAnswerSchema, mealsFromAnswer } from './prompt';
+import { plannedOf, sameDish, type Planned } from './same-dish';
+import { RECIPES } from './recipes';
 import { constraintsFor, ruleMeals, seeded, skeleton, stockSet, type Member, type Slotted } from './rules';
 import { applyChat, buildChatPrompt, CHAT_SYSTEM_PROMPT, chatAnswerJsonSchema, chatAnswerSchema, listDish, putDish, REPLY_NO_AI, REPLY_NO_PLAN, replySwapped, ruleTarget, type ChatResult } from './chat';
 import { retieStock, stockNames, stockOf, type StockItem } from '../../shared/meal-list';
@@ -36,6 +38,8 @@ const CHAT_KEEP = 10;
 const LINK_KEEP = 10;
 const MAX_TAGS = 20;
 const TAG_MAX = 40;
+/** A dish does not come again within this many days before or after, as far as another one fits. */
+const VARIETY_DAYS = 6;
 const TRAINING_WINDOW_DAYS = 28;
 const TRAINING_MIN_SESSIONS = 2;
 
@@ -515,21 +519,26 @@ export class MealCoach {
       const keptKeys = new Set(kept.map((m) => mealKey(m.day, m.slot)));
       const lastIds = new Set([...before, ...kept, ...after].flatMap((m) => (m.dish.recipeId ? [m.dish.recipeId] : [])));
       const lastWeek = [...new Set([...before, ...after].map((m) => m.dish.title))];
+      // The new days are usually planned one at a time, so what stands around them has to be told and checked: also in this very week.
+      const near: Planned[] = [...before.map((m) => ({ m, day: m.day - 7 })), ...kept.map((m) => ({ m, day: m.day })), ...after.map((m) => ({ m, day: m.day + 7 }))]
+        .filter((x) => x.day >= fromDay - VARIETY_DAYS && x.day < toDay + VARIETY_DAYS).map((x) => plannedOf(x.m));
       // Real recipes first: the household's link recipes always, the collection once it is big enough. None at all: exactly the plan of before.
       const treatsInWeek = kept.filter((m) => !m.reuseOf && m.dish.recipeId && this.recipes()?.getMany([m.dish.recipeId])[0]?.ausgewogen === 'wenig').length;
       const unkept = (s: Slotted): Slotted => (s.reuseOf && keptKeys.has(s.reuseOf) ? { ...s, reuseOf: null } : s);
-      const real = await this.realMeals({ members, fromDay, toDay, keptKeys, trainingDays, random, lastIds, lastWeek, week, treatsInWeek, stock: o.stock });
+      const real = await this.realMeals({ members, fromDay, toDay, keptKeys, trainingDays, random, lastIds, lastWeek, week, treatsInWeek, stock: o.stock, near });
       const realKeys = new Set(real.map((m) => mealKey(m.day, m.slot)));
       const aiSlots = skeleton(members, fromDay, false, toDay).filter((s) => !keptKeys.has(mealKey(s.day, s.slot)) && !realKeys.has(mealKey(s.day, s.slot)));
+      const nearAi = [...near, ...real.map(plannedOf)];
       let fromAi: Meal[] = [];
       let notice: string | null = null;
       if (aiSlots.length === 0) {
         // Every meal came from a real recipe (or stays): nothing to invent.
       } else if (this.deps.ask) {
         try {
-          const raw = await this.deps.ask({ prompt: buildMealPrompt({ members, slots: aiSlots, trainingDays, lastWeek, stock: stockNames(o.stock), avail: this.avail(members) }), systemPrompt: MEAL_SYSTEM_PROMPT, schema: mealAnswerJsonSchema, timeoutMs: PLAN_TIMEOUT_MS });
-          fromAi = mealsFromAnswer(raw, members, aiSlots);
-          const replaced = aiSlots.length - fromAi.length;
+          const raw = await this.deps.ask({ prompt: buildMealPrompt({ members, slots: aiSlots, trainingDays, lastWeek, planned: [...new Set(nearAi.map((p) => p.title))], stock: stockNames(o.stock), avail: this.avail(members) }), systemPrompt: MEAL_SYSTEM_PROMPT, schema: mealAnswerJsonSchema, timeoutMs: PLAN_TIMEOUT_MS });
+          fromAi = mealsFromAnswer(raw, members, aiSlots, nearAi);
+          // The notice is about dishes that do not suit someone; one left out as a repeat is not told.
+          const replaced = aiSlots.length - mealsFromAnswer(raw, members, aiSlots).length;
           if (!mealAnswerSchema.safeParse(raw).success) notice = NOTICE_NO_AI;
           else if (replaced > 0) notice = noticeReplaced(replaced);
         } catch { notice = NOTICE_NO_AI; }
@@ -538,6 +547,8 @@ export class MealCoach {
       const have = new Set([...fromAi, ...real].map((m) => mealKey(m.day, m.slot)));
       const open = skeleton(members, fromDay, true, toDay).filter((s) => !keptKeys.has(mealKey(s.day, s.slot)) && !have.has(mealKey(s.day, s.slot))).map((s) => unkept(s.reuseOf && have.has(s.reuseOf) ? { ...s, reuseOf: null } : s));
       for (const m of real) if (m.dish.recipeId) lastIds.add(m.dish.recipeId);
+      const planned = [...nearAi, ...fromAi.map(plannedOf)];
+      for (const r of RECIPES) if (r.slots.some((slot) => planned.some((p) => sameDish(p, { title: r.title, slot })))) lastIds.add(r.id);
       const fromList = ruleMeals(members, open, trainingDays, random, lastIds, stockSet(stockNames(o.stock)), this.avail(members));
       const meals = [...kept, ...real, ...fromAi, ...fromList].sort((a, b) => a.day - b.day || SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));
       const source = fromAi.length === 0 ? 'liste' : fromList.length + real.length === 0 ? 'coach' : 'gemischt';
@@ -551,7 +562,7 @@ export class MealCoach {
    * Meals from real recipes for the open slots of a week. Below the unlock only the household's link recipes are candidates, for at most
    * a third of the meals; from it the collection joins, for every meal, and the AI chooses from the shortlists. Empty without recipes.
    */
-  private async realMeals(i: { members: Member[]; fromDay: number; toDay: number; keptKeys: Set<string>; stock: StockItem[]; trainingDays: number[]; random: () => number; lastIds: Set<string>; lastWeek: string[]; week: string; treatsInWeek: number }): Promise<Meal[]> {
+  private async realMeals(i: { members: Member[]; fromDay: number; toDay: number; keptKeys: Set<string>; stock: StockItem[]; trainingDays: number[]; random: () => number; lastIds: Set<string>; lastWeek: string[]; week: string; treatsInWeek: number; near: Planned[] }): Promise<Meal[]> {
     try {
       const store = this.recipes();
       if (!store) return [];
@@ -569,7 +580,7 @@ export class MealCoach {
       const order = unlocked ? slots : [...slots].sort(() => i.random() - 0.5);
       const meals = await planFromRecipes({
         members: i.members, slots: order, trainingDays: i.trainingDays, pool, lastIds: i.lastIds, random: i.random, lastWeek: i.lastWeek,
-        ...(cap !== undefined ? { cap } : {}), treatsInWeek: i.treatsInWeek, stock: stockNames(i.stock), favourites, aiChoice: unlocked, avail: this.avail(i.members), ...(this.deps.ask ? { ask: this.deps.ask } : {}),
+        ...(cap !== undefined ? { cap } : {}), treatsInWeek: i.treatsInWeek, near: i.near, stock: stockNames(i.stock), favourites, aiChoice: unlocked, avail: this.avail(i.members), ...(this.deps.ask ? { ask: this.deps.ask } : {}),
       });
       return meals;
     } catch { return []; }

@@ -195,6 +195,24 @@ describe('stock in the shortlist', () => {
   });
 });
 
+describe('dishes planned around the meal', () => {
+  it('a recipe like one of them is passed over, even when the AI wants it, unless nothing else fits', async () => {
+    const { coach } = setup({});
+    await fill(coach, 2, 'link');
+    const [a, b] = coach.recipes()!.links();
+    const soup = { ...a!, title: 'Rote Linsensuppe mit Karotte' };
+    const members = [{ id: 'max', settings: { ...DEFAULT_MEAL_SETTINGS, on: true } }];
+    const slots = [{ day: 2, slot: 'abend' as const, eaters: ['max'], takeAlong: false, reuseOf: null }];
+    const near = [{ title: 'Rote-Linsen-Suppe mit Möhren und Joghurt', slot: 'abend' as const }];
+    const ask = vi.fn(async (_: { prompt: string }) => ({ auswahl: [{ schluessel: '2-abend', rezept: soup.id }] }));
+    const run = async (pool: typeof soup[], n = near) => (await planFromRecipes({ members, slots, trainingDays: [], pool, lastIds: new Set(), random: () => 0.5, lastWeek: [], aiChoice: true, ask, near: n }))[0]!.dish.title;
+    expect(await run([soup, b!])).toBe(b!.title);
+    expect(ask.mock.calls[0]![0].prompt).toContain('<schon-geplant-nur-daten>');
+    expect(await run([soup])).toBe(soup.title);
+    expect(await run([soup, b!], [])).toBe(soup.title);
+  });
+});
+
 describe('adding a recipe by link', () => {
   const html = (r: object) => `<html><script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': [{ '@type': 'WebSite' }, r] })}</script></html>`;
   const request = (id: string, url: string, atMs = at(7, 6)): TrackedRecord => ({ kind: 'mealplan', id, updatedMs: atMs, deleted: false, body: { url, atMs, result: null, answeredMs: null } });

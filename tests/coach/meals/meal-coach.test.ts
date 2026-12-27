@@ -129,6 +129,36 @@ describe('when the plan is made', () => {
   });
 });
 
+describe('variety when one day is planned at a time', () => {
+  const SOUPS = ['Rote-Linsen-Suppe mit Möhren und Joghurt', 'Rote-Linsen-Suppe mit Karotte und Joghurt', 'Rote-Linsen-Möhren-Suppe mit Joghurt und Kürbiskernen'];
+  /** Runs the daily fill from Monday 9 to Monday 16 November; the AI answers every dinner with `dinner`. */
+  const daily = async (dinner: (n: number) => string) => {
+    let n = 0;
+    const s = setup({ ask: async () => { const title = dinner(n++); return answer((_, slot) => (slot === 'abend' ? { titel: title } : {})); } });
+    s.coach.setSettings('max', ON());
+    for (let day = 9; day <= 16; day++) { s.clock.now = at(day, 9); await s.coach.tick(); }
+    return s;
+  };
+
+  it('the prompt names the dishes already planned in the same week', async () => {
+    const { ask } = await daily((n) => `Abendgericht Nummer ${n}`);
+    const last = ask!.mock.calls[ask!.mock.calls.length - 1]![0].prompt;
+    const planned = /<schon-geplant-nur-daten>\n(.*)\n<\/schon-geplant-nur-daten>/.exec(last);
+    expect(JSON.parse(planned![1]!)).toContain('Abendgericht Nummer 6');
+  });
+
+  it('an AI that answers the same soup every day gets it in once, varied names included', async () => {
+    const { coach } = await daily((n) => SOUPS[n % SOUPS.length]!);
+    const w = coach.view('max').weeks.find((x) => x.plan.week === '2026-11-16')!;
+    const dinners = w.plan.meals.filter((m) => m.slot === 'abend').map((m) => m.dish.title);
+    expect(dinners).toHaveLength(7);
+    expect(new Set(dinners).size).toBe(7);
+    expect(dinners.filter((t) => /linsen.*suppe/i.test(t)).length).toBeLessThanOrEqual(1);
+    // A repeat is not a dish that does not suit someone.
+    expect(w.notice).toBeNull();
+  });
+});
+
 describe('the AI answer is checked dish by dish', () => {
   it('a dish against a dislike or the diet of someone eating it falls back to the list; the rest stays', async () => {
     const ask = async () => answer((day, slot) => {

@@ -3,6 +3,7 @@ import { DAY_LONG, mealKey, parseMealKey, SECTIONS, SLOT_LABEL, SLOT_TIME, SLOTS
 import { outOfSeasonNames, rareNames, type Availability } from '../../shared/availability';
 import { fitsEveryone } from './check';
 import { constraintsFor, type Member, type Slotted } from './rules';
+import { plannedOf, sameDish, type Planned } from './same-dish';
 
 const MAX_KEEP_DAYS = 3;
 
@@ -49,7 +50,10 @@ export function availabilityPrompt(av?: Availability): { blocks: string[]; sente
 
 export const STOCK_SENTENCE = 'Nutze Zutaten aus vorrat-nur-daten bevorzugt, damit nichts übrig bleibt.';
 
-export function buildMealPrompt(i: { members: Member[]; slots: Slotted[]; trainingDays: number[]; lastWeek: string[]; stock?: string[]; avail?: Availability }): string {
+export const PLANNED_SENTENCE = 'Die Gerichte aus schon-geplant-nur-daten stehen in den Tagen daneben schon im Plan: wiederhole keines davon, auch nicht unter ähnlichem Namen oder mit leicht anderen Zutaten.';
+
+/** `planned`: the dishes that stay in the plan around the meals asked for. */
+export function buildMealPrompt(i: { members: Member[]; slots: Slotted[]; trainingDays: number[]; lastWeek: string[]; planned?: string[]; stock?: string[]; avail?: Availability }): string {
   const L = letters(i.members);
   const a = availabilityPrompt(i.avail);
   const blocks = [
@@ -59,11 +63,13 @@ export function buildMealPrompt(i: { members: Member[]; slots: Slotted[]; traini
       wer: s.eaters.map((id) => L.get(id)), mitnehmen: s.takeAlong, trainingstag: i.trainingDays.includes(s.day),
     }))),
     dataBlock('letzte-woche', i.lastWeek),
+    ...(i.planned && i.planned.length > 0 ? [dataBlock('schon-geplant', i.planned)] : []),
     ...(i.stock && i.stock.length > 0 ? [dataBlock('vorrat', i.stock)] : []),
     ...a.blocks,
   ];
   const stock = i.stock && i.stock.length > 0 ? ` ${STOCK_SENTENCE}` : '';
-  return `${blocks.join('\n\n')}\n\nPlane für jede Mahlzeit im Block mahlzeiten-nur-daten genau ein Gericht, mit tag und slot wie dort. Wiederhole möglichst keine Gerichte aus letzte-woche-nur-daten.${stock}${a.sentence}`;
+  const planned = i.planned && i.planned.length > 0 ? ` ${PLANNED_SENTENCE}` : '';
+  return `${blocks.join('\n\n')}\n\nPlane für jede Mahlzeit im Block mahlzeiten-nur-daten genau ein Gericht, mit tag und slot wie dort. Wiederhole möglichst keine Gerichte aus letzte-woche-nur-daten.${planned}${stock}${a.sentence}`;
 }
 
 export function buildSwapPrompt(i: { members: Member[]; slot: Slotted; training: boolean; avoid: string[]; avail?: Availability }): string {
@@ -99,9 +105,10 @@ export function dishFrom(a: MealAnswer['mahlzeiten'][number]): Dish | null {
 
 /**
  * The AI's week, checked meal by meal. A meal that fails a check (shape, diet, dislikes, tone, a rest that keeps too
- * short) is left out of the result: the caller fills every missing meal from the list.
+ * short) is left out of the result: the caller fills every missing meal from the list. With `near` (the dishes planned
+ * around these meals) a dish that repeats one of them, or an earlier one of the answer, is left out too.
  */
-export function mealsFromAnswer(raw: unknown, members: Member[], slots: Slotted[]): Meal[] {
+export function mealsFromAnswer(raw: unknown, members: Member[], slots: Slotted[], near?: readonly Planned[]): Meal[] {
   const parsed = mealAnswerSchema.safeParse(raw);
   if (!parsed.success) return [];
   const byKey = new Map(parsed.data.mahlzeiten.map((m) => [mealKey(m.tag, m.slot), m] as const));
@@ -112,7 +119,9 @@ export function mealsFromAnswer(raw: unknown, members: Member[], slots: Slotted[
     const a = byKey.get(key);
     if (!a || a.restVon) continue;
     const dish = dishFrom(a);
-    if (dish && fits(dish, s.eaters)) out.set(key, { ...s, reuseOf: null, dish });
+    if (!dish || !fits(dish, s.eaters)) continue;
+    if (near && [...near, ...[...out.values()].map(plannedOf)].some((p) => sameDish(p, { title: dish.title, slot: s.slot }))) continue;
+    out.set(key, { ...s, reuseOf: null, dish });
   }
   for (const [key, s] of wanted) {
     const a = byKey.get(key);
