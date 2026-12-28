@@ -1,6 +1,7 @@
 import { Encoder, Profile } from '@garmin/fitsdk';
 import type { RideMeta } from '../read';
 import type { RideEvent, Sample } from '../../shared/sample';
+import { withoutPauses } from '../recovery';
 
 const NUM = Profile.MesgNum;
 const present = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));
@@ -15,10 +16,11 @@ export const exportFit = (ride: { meta: RideMeta; samples: Sample[]; events: Rid
   const end = new Date(samples.at(-1)?.wallClockMs ?? meta.startedAtMs);
   const elapsedS = Math.round((end.getTime() - start.getTime()) / 1000);
   const timerS = samples.at(-1)?.rideElapsedS ?? 0;
+  const ridden = withoutPauses(samples);
   const summary = present({
     timestamp: end, startTime: start, totalElapsedTime: elapsedS, totalTimerTime: timerS,
-    avgPower: avg(samples.map((s) => s.powerW)), avgHeartRate: avg(samples.map((s) => s.hrBpm)),
-    avgCadence: avg(samples.map((s) => s.cadenceRpm)),
+    avgPower: avg(ridden.map((s) => s.powerW)), avgHeartRate: avg(ridden.map((s) => s.hrBpm)),
+    avgCadence: avg(ridden.map((s) => s.cadenceRpm)),
     totalDistance: samples.reduce((d, s) => d + (s.speedKph ?? 0) / 3.6, 0),
   });
   const e = new Encoder();

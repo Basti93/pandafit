@@ -51,3 +51,9 @@ test('timer events, average cadence and distance are written, pauses stop the ti
   expect(messages.sessionMesgs[0].avgCadence).toBe(85);
   expect(messages.sessionMesgs[0].totalDistance).toBeCloseTo(20, 0);
 });
+test('the averages leave out the seconds of a pause, like the timer', () => {
+  const samples = [sample(0, { powerW: 200 }), ...[1, 2, 3].map((i) => sample(i, { rideElapsedS: 1, powerW: 0, cadenceRpm: 0, hrBpm: 100 })), sample(4, { rideElapsedS: 2, powerW: 200 })];
+  const { messages } = decode(exportFit({ meta, samples, events: [] }));
+  expect(messages.sessionMesgs[0]).toMatchObject({ totalTimerTime: 2, avgPower: 200, avgCadence: 90, avgHeartRate: 140 });
+  expect(messages.recordMesgs).toHaveLength(5);
+});

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { stepTargetZone, zoneOf } from '../shared/hr-zones';
 import type { StateMessage } from '../shared/protocol';
-import { stepFtpFraction } from '../shared/session';
+import { sessionPositionS, stepFtpFraction } from '../shared/session';
 
 export const TIP_GAP_S = 300;
 export const TIP_SHOW_S = 15;
@@ -27,7 +27,8 @@ export const pickTip = ({ engine, session, cadences, zones }: TipContext, given:
   if (!step) return null;
   const next = session.steps[stepIndex + 1];
   const total = session.steps.reduce((a, s) => a + s.durationS, 0);
-  const left = total - t;
+  const at = sessionPositionS(session, engine);
+  const left = total - at;
   const hard = stepFtpFraction(step) >= HARD_FRACTION;
   const hold = step.kind === 'erg' && step.hrHold;
   const candidates: (Tip | false)[] = [
@@ -38,7 +39,7 @@ export const pickTip = ({ engine, session, cadences, zones }: TipContext, given:
     ...(t >= PERSONAL_FROM_S && !hard ? (session.tips ?? []).map((text, i): Tip => ({ id: `coach-${i}`, text })) : []),
     hard && { id: 'hard-cadence', text: 'Im harten Block helfen meist 80 bis 95 Umdrehungen.' },
     left <= 300 && left > 120 && { id: 'final', text: 'Fast geschafft, nur noch wenige Minuten.' },
-    t >= total / 2 && t < total / 2 + 120 && { id: 'half', text: 'Halbzeit, du liegst gut im Plan.' },
+    at >= total / 2 && at < total / 2 + 120 && { id: 'half', text: 'Halbzeit, du liegst gut im Plan.' },
     t >= 1200 && { id: `drink-${Math.floor(t / 1200)}`, text: 'Zeit für einen Schluck.' },
     t >= 600 && { id: `relax-${Math.floor(t / 900)}`, text: 'Kurz prüfen: Griff locker, Schultern unten.' },
   ];

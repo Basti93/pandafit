@@ -209,3 +209,12 @@ test('during the ramp test one sentence says that the test ends by itself', () =
   view({ session: { id: 'ramp-test', name: 'Rampentest', steps: [{ kind: 'erg', durationS: 300, ftpFraction: 0.45, label: 'Warmup' }] } });
   expect(screen.getByText('Fahr, so lange du kannst. Wenn du nicht mehr mithältst, endet der Test von selbst.')).toBeTruthy();
 });
+test('after a skipped section the time left, the progress and the marker follow the session, not the ride clock', () => {
+  const erg = (durationS: number, ftpFraction: number) => ({ kind: 'erg' as const, durationS, ftpFraction, label: 'x' });
+  const session = { id: 's', name: 'x', steps: [erg(600, 0.5), erg(240, 1), erg(1740, 0.5)] };
+  // Skipped after 2 of 10 minutes of the warm-up.
+  const { container } = render(<RideView state={{ ...base, session, engine: { ...base.engine!, stepIndex: 1, stepRemainingS: 240, rideElapsedS: 120 } }} send={vi.fn()} />);
+  expect(screen.getByText('Noch insgesamt').parentElement!.textContent).toContain('33:00');
+  expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('23');
+  expect(parseFloat((container.querySelector('.workout-now') as HTMLElement).style.left)).toBeCloseTo((600 / 2580) * 100, 1);
+});

@@ -1,5 +1,6 @@
 import type { RideMeta } from '../ride-format/read';
-import type { Sample } from '../shared/sample';
+import { atSessionPosition, withoutPauses } from '../ride-format/recovery';
+import type { RideEvent, Sample } from '../shared/sample';
 import { stepFtpFraction, type Session, type Step } from '../shared/session';
 import { stepTargetZone, zoneOf } from '../shared/hr-zones';
 import { classifyRide } from '../shared/intensity';
@@ -154,30 +155,34 @@ export const onTargetPctOf = (samples: Sample[], session: Session): number | und
   return counted ? Math.round((onTarget / counted) * 100) : undefined;
 };
 
-export const summarizeRide = (input: { meta: RideMeta; samples: Sample[]; ftpW: number; plannedS: number; session?: Session; hrMaxBpm?: number }): RideSummary => {
+export const summarizeRide = (input: { meta: RideMeta; samples: Sample[]; events?: RideEvent[]; ftpW: number; plannedS: number; session?: Session; hrMaxBpm?: number }): RideSummary => {
   const { meta, ftpW, plannedS, session } = input;
   const { samples, removed } = cleanSamples(input.samples);
-  const powers = samples.map((s) => s.powerW).filter((p): p is number => p !== null);
+  const powersOf = (xs: Sample[]) => xs.map((s) => s.powerW).filter((p): p is number => p !== null);
+  const powers = powersOf(samples);
+  // The averages and the load go by the ride clock; the best efforts keep the pauses, so none is put together across one.
+  const ridden = powersOf(withoutPauses(samples));
+  const placed = atSessionPosition(samples, input.events ?? []);
   const hrs = samples.map((s) => s.hrBpm).filter((h): h is number => h !== null);
   const durationS = samples.at(-1)?.rideElapsedS ?? 0;
-  const np = powers.length ? mean(rollingMeans(powers, 30).map((p) => p ** 4))! ** 0.25 : null;
+  const np = ridden.length ? mean(rollingMeans(ridden, 30).map((p) => p ** 4))! ** 0.25 : null;
   const intensityFactor = np === null ? null : np / ftpW;
-  const hours = powers.length / 3600;
+  const hours = ridden.length / 3600;
   const cad = round(mean(samples.map((s) => s.cadenceRpm).filter((c): c is number => c !== null && c > 0)));
-  const onTarget = session ? onTargetPctOf(samples, session) : undefined;
+  const onTarget = session ? onTargetPctOf(placed, session) : undefined;
   return {
     ...(session ? { sessionName: session.name } : {}),
     rideId: meta.rideId, startedAtMs: meta.startedAtMs, status: meta.status === 'finished' ? 'finished' : 'aborted',
     sessionId: meta.sessionId, ftpW, durationS,
-    avgPowerW: round(mean(powers)), normalizedPowerW: round(np),
+    avgPowerW: round(mean(ridden)), normalizedPowerW: round(np),
     intensityFactor: intensityFactor === null ? null : Math.round(intensityFactor * 100) / 100,
     tss: intensityFactor === null ? 0 : hours * intensityFactor ** 2 * 100,
     avgHrBpm: round(mean(hrs)), maxHrBpm: hrs.length ? Math.max(...hrs) : null,
     bestMinutePowerW: powers.length ? Math.round(Math.max(...rollingMeans(powers, 60))) : null,
     completedFraction: plannedS > 0 ? Math.min(1, durationS / plannedS) : 0,
     ...(removed > samples.length * SUSPECT_SHARE ? { suspectData: true } : {}),
-    ...(session ? countIntervals(session, samples, ftpW) : {}),
-    ...heartRateFacts(samples, session, input.hrMaxBpm),
+    ...(session ? countIntervals(session, placed, ftpW) : {}),
+    ...heartRateFacts(placed, session, input.hrMaxBpm),
     ...(cad === null ? {} : { avgCadenceRpm: cad }),
     powerCurve: powerCurveOf(powers),
     intensity: classifyRide(samples, ftpW, input.hrMaxBpm ?? null),
