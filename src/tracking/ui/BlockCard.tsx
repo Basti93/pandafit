@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
 import { blockDates, blockWeeks, readBlock } from '../../shared/block';
+import { mondayOf } from '../../shared/week-plan';
 import { blockChainHead, blockEndWrites, blockTakeWrites, blockUndoWrites } from '../../shared/block-take';
 import { dateKey } from '../../shared/day-rating';
 import { dayMonthOfKey } from '../../shared/dates';
 import { above } from '../../shared/exercise-links';
-import { DECLINE, DECLINED, TAKE, UNDO } from '../../shared/wording';
+import { DECLINE, DECLINED, UNDO } from '../../shared/wording';
 import type { TrackingPort } from '../ports';
 import { planRows } from './done-days';
 import { useCatalog, usePortRecords } from './hooks';
@@ -16,6 +17,9 @@ const sentence = (t: string): string => (t.endsWith('.') ? t : `${t}.`);
 const FAILED = 'Das konnte gerade nicht gespeichert werden. Versuch es gleich nochmal.';
 const END = 'Abschnitt beenden';
 const ENDED_LINE = 'Gut, der feste Abschnitt ist beendet. Dein Ziel bleibt.';
+const ENDED_WEEKS_LINE = 'Gut, der feste Abschnitt ist beendet, und seine Pläne für die nächsten Wochen sind weg. Dein Ziel bleibt.';
+/** Not the plain "Übernehmen" of a week: a section fixes several weeks at once, and both can wait side by side. */
+const TAKE_BLOCK = 'Abschnitt übernehmen';
 
 /**
  * The monthly review's proposal of a fixed section: the dates, per template the core exercises, the week rhythm, Übernehmen / Nein danke.
@@ -49,8 +53,8 @@ export function BlockCard({ port, blockId, msgId, now, history, endOffer }: { po
       let writes;
       // The way out when the undo is refused: the same end as the natural one (frame only if unchanged, section last), then Bo's line.
       if (to === 'end') {
-        const end = blockEndWrites({ block: cur, frame, nowMs });
-        writes = end ? [...end, { kind: 'chat' as const, id: `${cur.id}-ende`, updatedMs: nowMs, deleted: false, body: { role: 'coach', text: ENDED_LINE, atMs: nowMs } }] : null;
+        const end = blockEndWrites({ block: cur, frame, nowMs, early: { plans: weekplans, monday: mondayOf(dateKey(nowMs)) } });
+        writes = end ? [...end, { kind: 'chat' as const, id: `${cur.id}-ende`, updatedMs: nowMs, deleted: false, body: { role: 'coach', text: end.some((w) => w.kind === 'weekplan') ? ENDED_WEEKS_LINE : ENDED_LINE, atMs: nowMs } }] : null;
       } else if (to === 'take') writes = blockTakeWrites({ block: cur, frame, plans: weekplans, blocks: blockRecs, msgId, today: dateKey(nowMs), nowMs });
       else if (to === 'undo') {
         const r = blockUndoWrites({ block: cur, frame, plans: weekplans, msgId, nowMs });
@@ -97,15 +101,17 @@ export function BlockCard({ port, blockId, msgId, now, history, endOffer }: { po
   }
   if (body.state === 'proposed') {
     const dates = blockDates(dateKey(now()));
-    const first = blockWeeks({ ...body, ...dates })[0];
+    const weeks = blockWeeks({ ...body, ...dates });
+    const first = weeks[0];
     return (
       <div className="tk-nextchange">
         <p><b>Fester Abschnitt bis {dayMonthOfKey(dates.end)}</b></p>
+        <p>{`Er legt ${weeks.length} Wochen auf einmal fest, ab ${dayMonthOfKey(dates.start)} läuft jede Woche gleich.`}</p>
         {body.templates.map((t) => <p key={t.name}>{t.name} mit {list(t.core.map(titleOf))}.</p>)}
         {first && <Week brief rows={planRows(first.days)} label="Wochenrhythmus des Abschnitts" />}
         {message && <p role="status" className="tk-note">{message}</p>}
         <div className="tk-row">
-          <button type="button" className="primary" disabled={plans === null || busy} onClick={() => void go('take')}>{TAKE}</button>
+          <button type="button" className="primary" disabled={plans === null || busy} onClick={() => void go('take')}>{TAKE_BLOCK}</button>
           <button type="button" className="secondary" disabled={busy} onClick={() => void go('decline')}>{DECLINE}</button>
         </div>
       </div>
