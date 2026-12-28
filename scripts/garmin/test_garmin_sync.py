@@ -136,6 +136,34 @@ class SyncTest(unittest.TestCase):
         self.run_sync(fake)
         self.assertEqual(self.count("activities"), 250)
 
+    def test_a_deleted_or_changed_activity_follows_garmin(self):
+        fake = Fake()
+        self.run_sync(fake)
+        del fake.items[0]
+        fake.items[0] = {**fake.items[0], "activityType": {"typeKey": "cycling"}}
+        self.run_sync(fake, quick=True)
+        self.assertEqual(self.rows("SELECT activity_id, sport FROM activities ORDER BY activity_id")[0], ("1001", "cycling"))
+        self.assertEqual(self.count("activities"), 4)
+
+    def test_nothing_is_deleted_without_a_list_that_covers_the_days(self):
+        fake = Fake(activities=150)
+        self.run_sync(fake)
+        items, fake.items = fake.items, []
+        self.run_sync(fake)
+        self.assertEqual(self.count("activities"), 150)
+        # A full first page that does not reach back far enough.
+        fake.items = items[:120]
+        self.run_sync(fake)
+        self.assertEqual(self.count("activities"), 150)
+
+    def test_older_activities_stay_when_garmin_no_longer_lists_them(self):
+        fake = Fake()
+        fake.items.append({"activityId": 7, "startTimeGMT": "2026-08-01 08:00:00", "activityType": {"typeKey": "running"}})
+        self.run_sync(fake)
+        fake.items.pop()
+        self.run_sync(fake)
+        self.assertEqual(self.count("activities"), 6)
+
     def test_abort_while_catching_up_leaves_no_gap(self):
         fake = Fake(activities=100)
         self.run_sync(fake)
