@@ -104,3 +104,19 @@ test('a ride without cadence has no average cadence', () => {
   const s = samples([100, 100]).map((x) => ({ ...x, cadenceRpm: null }));
   expect('avgCadenceRpm' in summarizeRide({ meta, samples: s, ftpW: 200, plannedS: 2 })).toBe(false);
 });
+
+test('a skipped part shifts the sections: the intervals after it still count', () => {
+  const erg = (durationS: number, ftpFraction: number) => ({ kind: 'erg' as const, durationS, ftpFraction, label: 'x' });
+  const session = { id: 's', name: 's', steps: [erg(600, 0.5), ...Array.from({ length: 5 }, () => [erg(240, 1.05), erg(180, 0.5)]).flat()] };
+  // The warm-up ends after 7 of its 10 minutes.
+  const ridden = [...Array(420).fill(100), ...Array.from({ length: 5 }, () => [...Array(240).fill(210), ...Array(180).fill(100)]).flat()];
+  const events = [{ wallClockMs: 419_500, type: 'skip' as const, detail: '0:180' }];
+  const r = summarizeRide({ meta, samples: samples(ridden), events, ftpW: 200, plannedS: 2700, session });
+  expect(r).toMatchObject({ intervalsPlanned: 5, intervalsDone: 5, onTargetPct: 100, durationS: 2520 });
+});
+test('a pause does not lower the average power or add load', () => {
+  const ride = samples(Array(2700).fill(200));
+  const paused = [...ride.slice(0, 1200), ...Array.from({ length: 180 }, () => ({ ...ride[1199], powerW: 0 })), ...ride.slice(1200)];
+  const whole = summarizeRide({ meta, samples: ride, ftpW: 200, plannedS: 2700 });
+  expect(summarizeRide({ meta, samples: paused, ftpW: 200, plannedS: 2700 })).toMatchObject({ avgPowerW: 200, normalizedPowerW: 200, tss: whole.tss });
+});

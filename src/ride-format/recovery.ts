@@ -93,13 +93,23 @@ export const findOpenRides = (dir: string, opts: FindOptions = {}): RideMeta[] =
   return open;
 };
 
-/** Seconds of the session skipped before the crash, from the logged skip events ("<step>:<addedS>"). */
-const skippedOf = (events: RideEvent[]): number =>
-  events.reduce((sum, e) => {
-    if (e.type !== 'skip') return sum;
-    const added = Number(e.detail?.split(':')[1]);
-    return Number.isFinite(added) && added > 0 ? sum + added : sum;
-  }, 0);
+/** The seconds a logged skip event ("<step>:<addedS>") jumped over; 0 for every other event. */
+const skippedBy = (e: RideEvent): number => {
+  const added = e.type === 'skip' ? Number(e.detail?.split(':')[1]) : 0;
+  return Number.isFinite(added) && added > 0 ? added : 0;
+};
+/** Seconds of the session skipped before the crash. */
+const skippedOf = (events: RideEvent[]): number => events.reduce((sum, e) => sum + skippedBy(e), 0);
+
+/** The samples with `rideElapsedS` as the position in the session: the ride clock plus what was skipped before each sample. */
+export const atSessionPosition = (samples: Sample[], events: RideEvent[]): Sample[] => {
+  const skips = events.filter((e) => skippedBy(e) > 0);
+  if (skips.length === 0) return samples;
+  return samples.map((s) => ({ ...s, rideElapsedS: s.rideElapsedS + skippedOf(skips.filter((e) => e.wallClockMs < s.wallClockMs)) }));
+};
+
+/** One sample per second of the ride clock: it stands still in a pause, while the samples go on. */
+export const withoutPauses = (samples: Sample[]): Sample[] => samples.filter((s, i) => s.rideElapsedS !== samples[i - 1]?.rideElapsedS);
 
 export type Adjustments = { adjustPct: number; adjustedStep: number; autoPct: number; holdPct: number; autoStep: number };
 const NONE: Adjustments = { adjustPct: 0, adjustedStep: -1, autoPct: 0, holdPct: 0, autoStep: -1 };
@@ -133,11 +143,7 @@ const adjustmentsOf = (ride: { samples: Sample[]; events?: RideEvent[] }, sessio
   const autoEvents: { step: number; kind: 'auto' | 'up' | 'down' }[] = [];
   for (const e of ride.events ?? []) {
     while (si < ride.samples.length && ride.samples[si].wallClockMs <= e.wallClockMs) elapsed = ride.samples[si++].rideElapsedS;
-    if (e.type === 'skip') {
-      const added = Number(e.detail?.split(':')[1]);
-      if (Number.isFinite(added) && added > 0) skipped += added;
-      continue;
-    }
+    if (e.type === 'skip') { skipped += skippedBy(e); continue; }
     if (e.type !== 'target-adjust' || !e.detail) continue;
     const step = stepIndexAt(session, elapsed + skipped);
     if (e.detail.startsWith('auto:')) autoEvents.push({ step, kind: 'auto' });

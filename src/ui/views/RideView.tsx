@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { ClientMessage, StateMessage } from '../../shared/protocol';
 import { stepTargetZone, zoneBounds, zoneOf } from '../../shared/hr-zones';
 import { clampTargetW } from '../../shared/target-power';
-import { RAMP_ID, stepFtpFraction, type Step } from '../../shared/session';
+import { RAMP_ID, sessionPositionS, stepFtpFraction, type Step } from '../../shared/session';
 import { beep, beepsAt, saveSoundEnabled, soundEnabled } from '../countdown';
 import { hrZoneColor, ZoneChip } from '../hr-zone-style';
 import { useRideTip } from '../ride-tips';
@@ -57,9 +57,10 @@ export const RideView = ({ state, send, compact = false, extra, tools, hrMaxBpm,
   if (!engine) return null;
   const target = value(engine.targetW);
   const warn = engine.nextLabel && engine.secondsToNext <= WARN_BEFORE_S;
-  const totalLeft = session ? Math.max(0, session.steps.reduce((a, s) => a + s.durationS, 0) - engine.rideElapsedS) : null;
   const totalS = session ? session.steps.reduce((a, s) => a + s.durationS, 0) : null;
-  const progressPct = totalS ? Math.min(100, Math.max(0, (engine.rideElapsedS / totalS) * 100)) : 0;
+  const positionS = session ? sessionPositionS(session, engine) : 0;
+  const totalLeft = totalS === null ? null : Math.max(0, totalS - positionS);
+  const progressPct = totalS ? Math.min(100, Math.max(0, (positionS / totalS) * 100)) : 0;
   const nextStep = session?.steps[engine.stepIndex + 1];
   const sudden = nextStep?.kind === 'grade' && nextStep.sudden;
   const step = session?.steps[engine.stepIndex];
@@ -89,7 +90,7 @@ export const RideView = ({ state, send, compact = false, extra, tools, hrMaxBpm,
           <span>↻ <b>{value(latest.cadenceRpm)}</b></span>
           <span>⏱ <b data-testid="remaining">{mmss(engine.stepRemainingS)}</b></span>
         </div>
-        {session && <WorkoutBar session={session} elapsedS={engine.rideElapsedS} />}
+        {session && <WorkoutBar session={session} elapsedS={positionS} />}
         {nextStep && <FilmNext step={nextStep} ftpW={state.profiles.find((p) => p.id === state.ride?.profileId)?.ftpW} />}
       </main>
     );
@@ -134,7 +135,7 @@ export const RideView = ({ state, send, compact = false, extra, tools, hrMaxBpm,
         <div className="tile"><span className="label">Trittfrequenz</span><b>{value(latest.cadenceRpm)}</b></div>
         <div className="tile"><span className="label">Noch insgesamt</span><b>{totalLeft === null ? '–' : mmss(totalLeft)}</b></div>
       </section>
-      {session && <WorkoutBar session={session} elapsedS={engine.rideElapsedS} currentW={engine.targetW} />}
+      {session && <WorkoutBar session={session} elapsedS={positionS} currentW={engine.targetW} />}
       <footer className="row">
         <button className="secondary" onClick={() => send({ type: 'adjust', deltaPct: -5 })}>Leichter −5 %</button>
         <button className="secondary" onClick={() => send({ type: 'adjust', deltaPct: 5 })}>Härter +5 %</button>

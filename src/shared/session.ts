@@ -21,3 +21,6 @@ export const RAMP_ID = 'ramp-test';
 export const stepFtpFraction = (s: Step): number => (s.kind === 'erg' ? s.ftpFraction : Math.max(0.5, 0.55 + (s.gradePct * s.scale) / 20));
 export const estimateTss = (session: Session): number =>
   session.steps.reduce((sum, x) => sum + (x.durationS / 3600) * stepFtpFraction(x) ** 2 * 100, 0);
+/** Where the session stands, in seconds from its start. Unlike the ride clock it counts skipped time. */
+export const sessionPositionS = (session: Session, at: { stepIndex: number; stepRemainingS: number }): number =>
+  session.steps.slice(0, at.stepIndex + 1).reduce((sum, x) => sum + x.durationS, 0) - at.stepRemainingS;

@@ -552,10 +552,10 @@ export class Coach {
     const s = this.states.get(meta.profileId);
     if (!s || meta.status === 'open' || s.processedRides.includes(name)) return;
     if (meta.status === 'discarded') { this.update(meta.profileId, (x) => { x.processedRides.push(name); }); return; }
-    const { samples } = readRide(this.deps.ridesDir, name);
+    const { samples, events } = readRide(this.deps.ridesDir, name);
     const { session, ftpW, hrMaxBpm } = JSON.parse(fs.readFileSync(path.join(this.deps.ridesDir, name, 'session.json'), 'utf8')) as { session: Session; ftpW: number; hrMaxBpm?: number };
     const plannedS = session.steps.reduce((a, x) => a + x.durationS, 0);
-    const summary = summarizeRide({ meta, samples, ftpW, plannedS, session, ...(hrMaxBpm ? { hrMaxBpm } : {}) });
+    const summary = summarizeRide({ meta, samples, events, ftpW, plannedS, session, ...(hrMaxBpm ? { hrMaxBpm } : {}) });
     // Test rides and false starts do not count as training and trigger neither a rating nor replanning.
     if (summary.durationS < MIN_COUNTED_S) {
       this.update(meta.profileId, (x) => { x.processedRides.push(name); });
