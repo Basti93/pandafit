@@ -1,5 +1,5 @@
 import type { CoachClientMessage, CoachServerMessage } from '../protocol';
-import { RECORD_KINDS, type RecordKind, type TrackedRecord } from '../../shared/records';
+import { RECORD_KINDS, type LoggedWorkout, type RecordKind, type TrackedRecord } from '../../shared/records';
 import type { RecordStore } from './store';
 
 export { RECORD_KINDS };
@@ -34,6 +34,17 @@ export const finishedOwnWorkout = (r: TrackedRecord | undefined): boolean | null
   return typeof b.endMs === 'number' && Number.isFinite(b.endMs);
 };
 
+/** The confirmed sets of a workout: what the next plan is made from. */
+const doneSets = (r: TrackedRecord): string => {
+  const { exercises } = r.body as Partial<LoggedWorkout>;
+  return JSON.stringify((Array.isArray(exercises) ? exercises : []).map((e) => [e.exerciseId, (Array.isArray(e.sets) ? e.sets : []).filter((s) => s.doneMs !== null).map((s) => [s.type, s.weightKg, s.reps, s.durationS])]));
+};
+/** Whether a write calls for a new plan: a workout was finished, or a finished one was corrected or deleted. A new name does not. */
+export const planAgain = (before: TrackedRecord | undefined, after: TrackedRecord | undefined): boolean => {
+  if (finishedOwnWorkout(before) !== true) return finishedOwnWorkout(after) === true;
+  return after!.deleted || (finishedOwnWorkout(after) === true && doneSets(before!) !== doneSets(after!));
+};
+
 /** Local reads and writes only: no AI, no Hevy, no Garmin, so also fine with a ride open. */
 export function handleRecords(deps: Deps, m: Extract<CoachClientMessage, { type: 'records-put' | 'records-list' }>): Result {
   const profileOk = typeof m.profileId === 'string' && m.profileId !== '' && deps.profiles().includes(m.profileId);
@@ -54,9 +65,8 @@ export function handleRecords(deps: Deps, m: Extract<CoachClientMessage, { type:
   } catch { return { reply: { type: 'records-put-result', requestId: m.requestId, ok: false } }; }
   // Stored, so the answer may go out. What follows is bookkeeping and must not turn a kept record into a failure.
   try {
-    // Only the first change from open to finished plans; edits, replays and older copies do not.
-    const finished = finishedOwnWorkout(after);
-    if (finished !== null) { deps.gym.start(m.profileId); if ((finished && finishedOwnWorkout(before) !== true) || result.copies.length > 0) deps.gym.workoutFinished(m.profileId); }
+    if (finishedOwnWorkout(after) !== null) deps.gym.start(m.profileId);
+    if (planAgain(before, after) || result.copies.length > 0) deps.gym.workoutFinished(m.profileId);
   } catch { /* the next scan sees the stored workout anyway */ }
   return { reply: { type: 'records-put-result', requestId: m.requestId, ok: true, kept: result.kept, updatedMs: result.updatedMs }, changed: m.profileId };
 }

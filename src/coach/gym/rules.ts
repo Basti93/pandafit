@@ -53,6 +53,7 @@ function withRamps(templates: ExerciseTemplate[], exercises: GymExercise[], ctx:
 
 type Plan = { workout: GymWorkout; reason: string };
 const KEEP_SETS = 2;
+const workSets = (e: GymExercise): number => e.sets.filter((s) => s.type !== 'warmup').length;
 const HISTORY_NAME = 'Ganzkörper';
 
 /**
@@ -120,12 +121,12 @@ function plainWorkout(ctx: GymContext, machinesOnly: boolean): Plan {
   };
 }
 
-/** Cuts a workout to the time: first sets beyond 2 per exercise from the last exercises, then the last exercises. */
+/** Cuts a workout to the time: first work sets beyond 2 per exercise from the last exercises, then the last exercises with their warm-up. */
 function trimToLimit(w: GymWorkout, limit: number, catalog: readonly Exercise[]): GymWorkout {
   const exercises = w.exercises.map((e) => ({ ...e, sets: [...e.sets] }));
   const out = { ...w, exercises };
   while (gymMinutes(out, catalog) > limit) {
-    const long = [...exercises].reverse().find((e) => e.sets.length > KEEP_SETS);
+    const long = [...exercises].reverse().find((e) => workSets(e) > KEEP_SETS);
     if (long) long.sets.pop();
     else if (exercises.length > 1) exercises.pop();
     else break;
@@ -180,9 +181,8 @@ export function capSessionVolume(w: GymWorkout, ctx: GymContext): GymWorkout {
 export function capSessionSets(w: GymWorkout, ctx: GymContext): GymWorkout {
   const max = limitsFor(ctx.experience).maxSets;
   const exercises = w.exercises.map((e) => ({ ...e, sets: [...e.sets] }));
-  const work = (e: GymExercise): number => e.sets.filter((s) => s.type !== 'warmup').length;
-  while (exercises.reduce((n, e) => n + work(e), 0) > max) {
-    const long = [...exercises].reverse().find((e) => work(e) > KEEP_SETS);
+  while (exercises.reduce((n, e) => n + workSets(e), 0) > max) {
+    const long = [...exercises].reverse().find((e) => workSets(e) > KEEP_SETS);
     if (long) { long.sets.splice(long.sets.map((s) => s.type).lastIndexOf('normal'), 1); continue; }
     const extra = exercises.map((e) => isCoreOfSection(e, ctx)).lastIndexOf(false);
     if (extra >= 0) exercises.splice(extra, 1);

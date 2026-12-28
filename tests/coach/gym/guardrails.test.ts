@@ -276,6 +276,7 @@ describe('no legs today', () => {
 });
 
 describe('time budget', () => {
+  const workSets = (e: { sets: { type: string }[] }) => e.sets.filter((s) => s.type !== 'warmup').length;
   const sets = (n: number) => Array.from({ length: n }, () => set(40, 8));
   const long = wo([ex('cp', sets(4)), ex('lp', [set(null, 8), set(null, 8), set(null, 8), set(null, 8)]), ex('lr', [set(null, 8), set(null, 8), set(null, 8), set(null, 8)])]);
   const budgeted = (m: number): GymContext => ({ ...CTX, budgetMinutes: m });
@@ -298,7 +299,16 @@ describe('time budget', () => {
     expect(gymMinutes(r.workout)).toBeLessThanOrEqual(22);
     expect(checkWorkout(r.workout, ctx).ok).toBe(true);
     expect(r.reason).toMatch(/Dauer ca\. \d+ Min\./);
-    expect(r.workout.exercises.every((e) => e.sets.length >= 2)).toBe(true);
+    expect(r.workout.exercises.every((e) => workSets(e) >= 2)).toBe(true);
+  });
+  it('never trims an exercise down to its warm-up', () => {
+    // Six exercises of different muscle groups, each with a warm-up ramp.
+    const ctx: GymContext = { ...CTX, workouts: ['sq', 'bp', 'lr', 'cu', 'sp', 'hc'].flatMap((id) => two(id, 60)) };
+    for (const m of [20, 30, 45, 60]) {
+      const { workout } = ruleWorkout({ ...ctx, budgetMinutes: m });
+      expect(workout.exercises.map(workSets).every((n) => n >= 2), `${m} Min`).toBe(true);
+      expect(gymMinutes(workout)).toBeLessThanOrEqual(m * 1.1);
+    }
   });
   it('says so when even the smallest plan is longer than the time', () => {
     const r = ruleWorkout(budgeted(5));

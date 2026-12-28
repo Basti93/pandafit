@@ -101,6 +101,20 @@ describe('server rules', () => {
     expect(gym.workoutFinished).toHaveBeenCalledTimes(1);
   });
 
+  test('correcting a weight in a finished workout or deleting it plans again', () => {
+    const store = new RecordStore({ dir: tmp });
+    const gym = gymSpy();
+    const put = (r: TrackedRecord) => handleRecords({ store, gym, profiles }, { type: 'records-put', requestId: 'q', profileId: 'a', record: r });
+    const at = (weightKg: number, updatedMs: number): TrackedRecord => ({ ...wk({ endMs: 99, exercises: [{ exerciseId: 'x', title: 'X', supersetId: null, notes: '', sets: [{ type: 'normal', weightKg, reps: 8, durationS: null, doneMs: 50 }] }] }), updatedMs });
+    put(at(10, 20));
+    put(at(100, 30));
+    expect(gym.workoutFinished).toHaveBeenCalledTimes(2);
+    put(at(100, 30));
+    expect(gym.workoutFinished).toHaveBeenCalledTimes(2);
+    put({ ...at(100, 40), deleted: true });
+    expect(gym.workoutFinished).toHaveBeenCalledTimes(3);
+  });
+
   test('an unknown profile is refused and no file is created', () => {
     const store = new RecordStore({ dir: path.join(tmp, 'tracking') });
     const gym = gymSpy();

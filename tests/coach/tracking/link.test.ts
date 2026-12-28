@@ -439,6 +439,11 @@ describe('AccountSync', () => {
     w.now += 2 * MIN;
     await w.sync.tick(ID);
     expect(w.gym.state(ID).dirty).toBe(false);
+    // Deleted on the phone: the next plan must not stand on it any more.
+    w.server.add({ ...finished('ph1', NOW), updatedMs: NOW + 3, deleted: true });
+    w.now += 2 * MIN;
+    await w.sync.tick(ID);
+    expect(w.gym.state(ID).dirty).toBe(true);
   });
 
   it('a linked account switches the gym coach on, unlinking keeps the data', async () => {
