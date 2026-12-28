@@ -6,7 +6,7 @@ import type { Coach } from '../coach';
 import type { GymCoach } from '../gym/gym-coach';
 import type { MobilityCoach } from '../mobility/mobility';
 import type { ComplaintStatus } from '../motivation';
-import { finishedOwnWorkout, validRecord } from './records-api';
+import { finishedOwnWorkout, planAgain, validRecord } from './records-api';
 import { LinkError, type LinkFailure, type RecordLinks } from './link';
 import type { RecordStore } from './store';
 
@@ -203,24 +203,22 @@ export class AccountSync {
     if (recs.length === 0) return;
     const { store } = this.deps;
     const workouts = recs.filter((r) => r.kind === 'workout');
-    const before = new Map<string, boolean | null>();
+    const before = new Map<string, TrackedRecord | undefined>();
     if (workouts.length > 0) {
       const all = store.all(id, 'workout');
-      for (const w of workouts) before.set(w.id, finishedOwnWorkout(all.find((r) => r.id === w.id)));
+      for (const w of workouts) before.set(w.id, all.find((r) => r.id === w.id));
     }
     const copies = store.putMany(id, recs, 'remote');
-    for (const c of copies) before.set(c.id, null);
+    for (const c of copies) before.set(c.id, undefined);
     // The server coaches a moved profile: the records are kept, the local coach is not told.
     if (!this.coachHere(id)) { try { this.deps.onChange?.(id); } catch { /* a listener never matters here */ } return; }
     try {
       if (before.size > 0) {
         const all = store.all(id, 'workout');
         for (const wid of before.keys()) {
-          const done = finishedOwnWorkout(all.find((r) => r.id === wid));
-          if (done === null) continue;
-          this.deps.gym.start(id);
-          // Only the first change from open to finished plans; edits and replays do not.
-          if (done && before.get(wid) !== true) this.deps.gym.workoutFinished(id);
+          const after = all.find((r) => r.id === wid);
+          if (finishedOwnWorkout(after) !== null) this.deps.gym.start(id);
+          if (planAgain(before.get(wid), after)) this.deps.gym.workoutFinished(id);
         }
       }
     } catch { /* the next scan sees the stored workout anyway */ }
