@@ -18,6 +18,8 @@ PAGE_SIZE = 100
 RECENT_DAYS = 3
 # New activities get their file at once, so the coach sees a fresh run in detail; older ones wait for the days.
 RECENT_FILE_DAYS = 7
+# Within these days an activity changed or deleted in Garmin Connect changes or goes here too.
+MIRROR_DAYS = 30
 RETRY_PER_RUN = 50
 MAX_ATTEMPTS = 3
 PAUSE_S = 6 * 3600
@@ -185,9 +187,10 @@ class Sync:
 
     def catch_up(self):
         """Collect everything new first, then save from old to new: this way an abort leaves no gap."""
-        fresh, offset = [], 0
+        fresh, listed, offset = [], [], 0
         while True:
             items = self.page(offset)
+            listed.extend(items)
             known = {
                 row[0] for row in self.con.execute(
                     f"SELECT activity_id FROM activities WHERE activity_id IN ({','.join('?' * len(items))})",
@@ -201,6 +204,21 @@ class Sync:
             self.sleep(PAGE_PAUSE_S)
         for item in reversed(fresh):
             self.store_activity(item)
+        self.mirror(listed, whole=len(items) < PAGE_SIZE)
+
+    def mirror(self, listed, whole):
+        """Brings the last days in line with Garmin's list, which is already read: changed activities are saved again, deleted ones go. Their original files stay."""
+        since = (self.today - dt.timedelta(days=MIRROR_DAYS)).isoformat()
+        rows = self.con.execute("SELECT activity_id, json FROM activities WHERE start_time >= ?", (since,)).fetchall()
+        by_id = {str(i["activityId"]): i for i in listed}
+        for activity_id, stored in rows:
+            if activity_id in by_id and json.dumps(by_id[activity_id]) != stored:
+                self.store_activity(by_id[activity_id])
+        # Only a list that surely reaches past these days shows what is gone; an empty one shows nothing.
+        before = (self.today - dt.timedelta(days=MIRROR_DAYS + 1)).isoformat()
+        if not listed or not (whole or min(i.get("startTimeGMT") or "9" for i in listed) < before):
+            return
+        self.con.executemany("DELETE FROM activities WHERE activity_id = ?", [(a,) for a, _ in rows if a not in by_id])
 
     def first_day(self):
         candidates = []

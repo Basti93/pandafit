@@ -20,7 +20,7 @@ Exit codes: `0` done, `10` new login required, `11` block, `12` other error, e.g
 
 ## Flow
 
-A run fetches profile, FTP and devices, then the activities, then the last 3 days and older days, and finally original files. Days wait until all activities are in, files wait for all days. Each entry is saved immediately. The run can be repeated any number of times and resumes from the state in `sync_state`. Days that fall between two runs, for example because the computer was off, are caught up by the `forward` stream. A missing single value is recorded in `fetch_errors` and tried at most 3 times.
+A run fetches profile, FTP and devices, then the activities, then the last 3 days and older days, and finally original files. Days wait until all activities are in, files wait for all days. Each entry is saved immediately. Activities of the last 30 days follow Garmin's list: one changed there is saved again, one deleted there is removed here (its original file stays). The run can be repeated any number of times and resumes from the state in `sync_state`. Days that fall between two runs, for example because the computer was off, are caught up by the `forward` stream. A missing single value is recorded in `fetch_errors` and tried at most 3 times.
 
 ## Tables
 
