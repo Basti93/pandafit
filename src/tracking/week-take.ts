@@ -1,5 +1,5 @@
 import type { TrackedRecord } from '../shared/records';
-import type { WeekProposal } from '../shared/week-plan';
+import { parseProposal, type PlanDay, type WeekProposal } from '../shared/week-plan';
 import type { TrackingPort } from './ports';
 
 export const TAKE_REFUSED = 'Das geht nicht, weil der Wochenplan inzwischen geändert wurde. Frag Bo nochmal.';
@@ -16,6 +16,15 @@ const plain = (body: Record<string, unknown>): Record<string, unknown> => {
   return rest;
 };
 
+/** The proposal's days as they are stored. Bo does not know the section's templates: a strength day keeps the one the plan before held on that date. */
+const takenDays = (proposal: WeekProposal, prior: unknown): PlanDay[] => {
+  const had = parseProposal(prior)?.days;
+  return proposal.days.map((d, i) => {
+    const template = d.sport === 'gym' && d.template === undefined ? had?.[i]?.template : undefined;
+    return template === undefined ? d : { ...d, template };
+  });
+};
+
 /**
  * Takes a week proposal: the stored plan is kept as `prior` so the take can be undone. Refused when the stored plan changed
  * after the proposal was made (`shownMs` = when the proposal was made, i.e. the time of its chat message).
@@ -24,7 +33,7 @@ export async function takeWeekPlan(port: TrackingPort, p: { proposal: WeekPropos
   const have = await storedOf(port, p.proposal.weekStart);
   if ((have?.updatedMs ?? 0) > p.shownMs) return { ok: false, reason: TAKE_REFUSED };
   const prior = have && !have.deleted && isObj(have.body) ? plain(have.body) : undefined;
-  const body = { ...p.proposal, fromMessage: p.changeId, acceptedMs: p.now, takenFrom: p.changeId, ...(prior ? { prior } : {}), baseMs: have?.updatedMs ?? 0 };
+  const body = { ...p.proposal, days: takenDays(p.proposal, prior), fromMessage: p.changeId, acceptedMs: p.now, takenFrom: p.changeId, ...(prior ? { prior } : {}), baseMs: have?.updatedMs ?? 0 };
   const r = await port.put({ kind: 'weekplan', id: p.proposal.weekStart, updatedMs: Math.max(p.now, (have?.updatedMs ?? 0) + 1), deleted: false, body });
   return r.kept ? { ok: true } : { ok: false, reason: TAKE_REFUSED };
 }
@@ -32,9 +41,13 @@ export async function takeWeekPlan(port: TrackingPort, p: { proposal: WeekPropos
 /** Whether the stored plan of that week is the one this take wrote (the stored data decides, nothing remembered by the screen). */
 export const weekTaken = (have: TrackedRecord | undefined, changeId: string): boolean => !!have && !have.deleted && isObj(have.body) && have.body.takenFrom === changeId;
 
+/** Whether the stored days are still the ones the take wrote; a plan taken before the days kept their template has the proposal's own. */
+const sameDays = (body: Record<string, unknown>, proposal: WeekProposal): boolean =>
+  [takenDays(proposal, body.prior), proposal.days].some((days) => JSON.stringify(days) === JSON.stringify(body.days));
+
 /** null when the take can be undone, else the reason in words. */
 export const weekUndoRefusal = (have: TrackedRecord | undefined, proposal: WeekProposal, changeId: string): string | null =>
-  weekTaken(have, changeId) && JSON.stringify((have!.body as Record<string, unknown>).days) === JSON.stringify(proposal.days) ? null : UNDO_REFUSED;
+  weekTaken(have, changeId) && sameDays(have!.body as Record<string, unknown>, proposal) ? null : UNDO_REFUSED;
 
 /** Undoes a take: restores `prior`, or removes the plan if there was none. Only while the stored plan is still the one this take wrote (same take and same days as the proposal). */
 export async function undoWeekPlan(port: TrackingPort, p: { proposal: WeekProposal; changeId: string; now: number }): Promise<WeekResult> {

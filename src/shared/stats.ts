@@ -11,7 +11,8 @@ export type StatsDay = { date: string; minutes: Record<Sport, number>; hardness:
  * What the coach advised for one date, so every device shows the same line (the app does not see the bike rides). Only good for
  * its `date` and the plan `mode` it was made in.
  */
-export type PublishedAdvice = TodayAdvice & { date: string; mode: PlanMode };
+/** `plan`: see `planKeyOf`. Older ones have none. */
+export type PublishedAdvice = TodayAdvice & { date: string; mode: PlanMode; plan?: string };
 /** What the gym coach suggests for one exercise of the latest workout, and why. `atMs` is the start of that workout, so it stays the same until a new workout. */
 export type NextStep = { exerciseId: string; title: string; weightKg: number | null; reps: number; why: 'progress' | 'keep' | 'step-back'; reason: string; forWorkoutId: string; atMs: number };
 /** `ftp` and `weightKg` are optional: the bike coach's FTP history (last half year) and the profile weight, for the progress card. */
@@ -46,7 +47,7 @@ export function readAdvice(x: unknown): PublishedAdvice | null {
   const also = x.also === undefined ? undefined : readPart(x.also);
   if (also === null) return null;
   if (x.legs !== undefined && typeof x.legs !== 'boolean') return null;
-  return { ...first, ...(also ? { also } : {}), label: x.label, reason: x.reason, line: x.line, fromPlan: x.fromPlan, ...(x.done === true ? { done: true as const } : {}), ...(x.legs !== undefined ? { legs: x.legs } : {}), date: x.date, mode: x.mode };
+  return { ...first, ...(also ? { also } : {}), label: x.label, reason: x.reason, line: x.line, fromPlan: x.fromPlan, ...(x.done === true ? { done: true as const } : {}), ...(x.legs !== undefined ? { legs: x.legs } : {}), date: x.date, mode: x.mode, ...(typeof x.plan === 'string' && x.plan.length <= 300 ? { plan: x.plan } : {}) };
 }
 
 const WHY = ['progress', 'keep', 'step-back'];

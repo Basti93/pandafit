@@ -59,6 +59,9 @@ const REST: Parts = [{ sport: 'rest', hardness: 'easy' }];
 export const reasonSentence = (reason: string): string =>
   reason.startsWith('weil ') ? `Das passt heute, ${reason}.` : reason.startsWith('laut ') ? `So steht es in ${reason.slice(5)}.` : `Das passt heute ${reason}.`;
 
+/** What the advice takes from the plan day. A published advice carries it, so a device sees when its plan has moved on since. */
+export const planKeyOf = (d: PlanDay | null): string => (d ? `${dayLabel(d)}${d.legs === false ? ' ohne Beine' : ''}` : '');
+
 export function todayAdvice(input: TodayInput): TodayAdvice {
   const { date, ratings, goal } = input;
   const before = (n: number): DayRating | undefined => ratings[addDays(date, -n)];

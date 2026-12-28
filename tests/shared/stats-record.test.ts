@@ -59,7 +59,7 @@ describe('stats kind', () => {
 });
 
 describe('published advice', () => {
-  const advice = { date: '2026-11-07', mode: 'week', sport: 'gym', hardness: 'hard', legs: false, label: 'Kraft ohne Beine', reason: 'weil deine Beine gestern hart gearbeitet haben', line: 'Kraft ohne Beine – weil deine Beine gestern hart gearbeitet haben', fromPlan: false };
+  const advice = { date: '2026-11-07', mode: 'week', sport: 'gym', hardness: 'hard', legs: false, label: 'Kraft ohne Beine', reason: 'weil deine Beine gestern hart gearbeitet haben', line: 'Kraft ohne Beine – weil deine Beine gestern hart gearbeitet haben', fromPlan: false, plan: 'Kraft, hart' };
   it('is read when whole, validated, and dropped alone when broken', () => {
     expect(readStats({ ...valid(), advice })?.advice).toEqual(advice);
     expect(validBody('stats', { ...valid(), advice })).toBe(true);
