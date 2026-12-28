@@ -13,20 +13,20 @@ let store: RecordStore;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-daytext-ex-')); store = new RecordStore({ dir }); });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-type Entry = { date: string; text: string | null; atMs: number; about?: string };
+type Entry = { date: string; text: string | null; atMs: number; about?: string; plan?: string };
 let e: Entry | undefined;
 const run = (o: { ride?: boolean; now?: number } = {}) => exportDayText({ store, profileIds: ['pa', 'pb'], coachHere: (id) => id === 'pa', noOpenRide: () => !o.ride, nowMs: o.now ?? NOW, entry: () => e });
 const records = () => store.all('pa', 'daytext');
 
 describe('the day text record', () => {
-  beforeEach(() => { e = { date: '2026-11-08', text: 'Ein ruhiger Satz.', atMs: NOW }; });
+  beforeEach(() => { e = { date: '2026-11-08', text: 'Ein ruhiger Satz.', atMs: NOW, plan: 'gym' }; });
 
   it('writes a record the web reads', () => {
     expect(run()).toEqual(['pa']);
     const r = records();
     expect(r).toHaveLength(1);
     expect(r[0]).toMatchObject({ kind: 'daytext', id: 'today' });
-    expect(readDayText(r[0]!.body)).toMatchObject({ date: '2026-11-08', text: 'Ein ruhiger Satz.' });
+    expect(readDayText(r[0]!.body)).toMatchObject({ date: '2026-11-08', text: 'Ein ruhiger Satz.', plan: 'gym' });
     expect(readable(r[0]!)).toBe(true);
   });
   it('writes nothing with a ride open', () => { expect(run({ ride: true })).toEqual([]); expect(records()).toHaveLength(0); });

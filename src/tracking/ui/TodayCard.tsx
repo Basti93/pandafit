@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import { reasonSentence } from '../../shared/today';
 import type { TrackedRecord } from '../../shared/records';
-import { hasSport, planFor, type PlanDay } from '../../shared/week-plan';
+import { hasSport, mondayOf, planFor, type PlanDay } from '../../shared/week-plan';
 import { planDayLabel } from './plan-text';
 import type { TrackingPort } from '../ports';
+import { moveMarkOf, moveText } from '../week-move';
 import { TodayOnly } from './FrameControls';
 import { useTodayAdvice } from './frame-hooks';
 import { dateKeyOf, weekRuns } from './run-view';
@@ -54,7 +55,7 @@ function Connected({ port, ...props }: Props & { port: TrackingPort }) {
 }
 
 /** "Etwas anderes heute?": a quiet link under the card; it opens a small sheet with the minute chips for today. */
-function Other({ a, date, onMove }: { a?: Advice; date: string; onMove?: () => void }) {
+function Other({ a, date, onMove, undoable }: { a?: Advice; date: string; onMove?: () => void; undoable: boolean }) {
   const [open, setOpen] = useState(false);
   if (!a) return null;
   return (
@@ -64,7 +65,7 @@ function Other({ a, date, onMove }: { a?: Advice; date: string; onMove?: () => v
         <Sheet size="small" title="Etwas anderes heute?" onClose={() => setOpen(false)}>
           <p className="muted">Bo schlägt dir dann etwas für diese Zeit vor.</p>
           <TodayOnly frame={a.frame} date={date} onChange={(m) => { setOpen(false); void a.setToday(m).catch(() => {}); }} />
-          {onMove && <button type="button" className="secondary" onClick={() => { setOpen(false); onMove(); }}>Verschieben oder Ruhetag machen</button>}
+          {onMove && <button type="button" className="secondary" onClick={() => { setOpen(false); onMove(); }}>{undoable ? 'Zurücknehmen oder verschieben' : 'Verschieben oder Ruhetag machen'}</button>}
         </Sheet>
       )}
     </>
@@ -74,7 +75,11 @@ function Other({ a, date, onMove }: { a?: Advice; date: string; onMove?: () => v
 function View({ weekplans, runs, nowMs, gym, onRun, bike, extra, onMove, a }: Props & { a?: Advice }) {
   const date = dateKeyOf(nowMs);
   const planned = todayPlan(weekplans, nowMs);
-  const more = (notes?: ReactNode) => <>{notes}{extra}<Other a={a} date={date} onMove={planned && planned.sport !== 'rest' ? onMove : undefined} /></>;
+  const mark = moveMarkOf(weekplans?.find((r) => r.id === mondayOf(date)));
+  const moved = mark?.dates.includes(date) ? mark : null;
+  // As in the day sheet: a swap with a day that has passed cannot be taken back.
+  const undoable = !!moved && moved.dates.every((d) => d >= date);
+  const more = (notes?: ReactNode) => <>{notes}{extra}<Other a={a} date={date} undoable={undoable} onMove={planned && (planned.sport !== 'rest' || undoable) ? onMove : undefined} /></>;
   if (a?.advice.done) return <MainCard kicker="Heute erledigt" title="Gut gemacht" text="Du hast heute schon trainiert." label="Heute" more={more()} />;
   // The advice is the headline whenever it is not the plan day unchanged; the plan day is then one muted line.
   const { today, deviates, useAdvice } = shownDay(a, planned, date);
@@ -87,6 +92,7 @@ function View({ weekplans, runs, nowMs, gym, onRun, bike, extra, onMove, a }: Pr
   const gymName = isGym ? gym?.name ?? null : null;
   const title = gymName ?? (useAdvice && a ? a.advice.label : runAlone ? `Laufen, ${run.minutes} Min${run.kind === 'easy' ? '' : `, ${RUN_KIND[run.kind] ?? ''}`}` : planDayLabel(today));
   const lines: (string | false | null | undefined)[] = [
+    !spontaneous && moved && moveText(moved),
     useAdvice && a && gymName && `${a.advice.label}.`,
     useAdvice && a && reasonSentence(a.advice.reason),
     deviates && !spontaneous && planned && `Geplant war: ${planDayLabel(planned)}.`,

@@ -1,5 +1,6 @@
 import type { TrackedRecord } from '../shared/records';
 import { parseProposal, type PlanDay } from '../shared/week-plan';
+import { weekdayOfKey } from '../shared/dates';
 import { applyMove, movedDates, type WeekMove } from '../shared/week-move';
 import { UNDO_REFUSED, type WeekResult } from './week-take';
 import type { TrackingPort } from './ports';
@@ -17,6 +18,10 @@ export function moveMarkOf(record: TrackedRecord | undefined): MoveMark | null {
   const m = record && !record.deleted && isObj(record.body) ? record.body.move : null;
   return isObj(m) && Array.isArray(m.dates) && Array.isArray(m.days) && typeof m.atMs === 'number' ? (m as MoveMark) : null;
 }
+
+/** What the last change by hand did, as a sentence. */
+export const moveText = (m: MoveMark): string =>
+  m.dates.length > 1 ? `Du hast ${m.dates.map(weekdayOfKey).join(' und ')} getauscht.` : `Der ${weekdayOfKey(m.dates[0]!)} ist jetzt ein Ruhetag.`;
 
 const write = async (port: TrackingPort, have: TrackedRecord, body: unknown, now: number, reason: string): Promise<WeekResult> => {
   const r = await port.put({ kind: 'weekplan', id: have.id, updatedMs: Math.max(now, have.updatedMs + 1), deleted: false, body });

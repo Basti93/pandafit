@@ -168,6 +168,17 @@ describe('DaySheet moving', () => {
 });
 
 describe('Heute entry', () => {
+  it('names a swap of today, and offers the way back only while both days are still ahead', async () => {
+    for (const [other, label] of [[dates[3]!, 'Zurücknehmen oder verschieben'], [dates[1]!, 'Verschieben oder Ruhetag machen']] as const) {
+      const plan = stored();
+      plan.body = { ...(plan.body as object), move: { dates: [dates[2]!, other], days: days(PLAN), atMs: 5 } };
+      const { container } = render(<TodayCard port={fakePort().port} weekplans={[plan]} runs={[]} nowMs={NOW} onMove={() => {}} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Etwas anderes heute?' }));
+      expect(container.textContent).toMatch(/Du hast Mittwoch und (Donnerstag|Dienstag) getauscht\./);
+      expect(screen.getByRole('button', { name: label })).toBeTruthy();
+      cleanup();
+    }
+  });
   it('"Etwas anderes heute?" leads to the move flow', async () => {
     let moved = 0;
     render(<TodayCard port={fakePort().port} weekplans={[stored()]} runs={[]} nowMs={NOW} onMove={() => { moved++; }} />);

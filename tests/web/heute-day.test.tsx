@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it } from 'vitest';
-import { SAYINGS } from '../../src/shared/day-text';
+import { SAYINGS, dayPlanKey } from '../../src/shared/day-text';
 import { weekDates } from '../../src/shared/week-plan';
 import { frameRecord } from '../../src/shared/frame';
 import type { TrackedRecord } from '../../src/shared/records';
@@ -208,6 +208,23 @@ describe('Heute in the Dojo', () => {
     expect(await screen.findByLabelText('Nachricht an Bo')).toBeTruthy();
     expect(screen.queryByRole('heading', { level: 1, name: 'Heute' })).toBeNull();
     expect(within(screen.getByRole('dialog', { name: 'Bo, dein Sensai' })).getByLabelText('Nachricht an Bo')).toBeTruthy();
+  });
+  it('a day made a rest day says so, Bo no longer speaks of the training, and the way back brings both back', async () => {
+    const gym = { date: '2026-11-04', sport: 'gym' as const, hardness: 'moderate' as const, fixed: false };
+    await boot([rec('daytext', 'today', { type: 'daytext', date: '2026-11-04', text: 'Heute ist Zug dran.', atMs: NOW, plan: dayPlanKey(gym) }), weekplanWithGymToday, planRecord]);
+    const card = () => screen.getByRole('region', { name: /^Heute/ });
+    await screen.findByText('Heute ist Zug dran.');
+    fireEvent.click(await screen.findByRole('button', { name: 'Etwas anderes heute?' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Verschieben oder Ruhetag machen' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ruhetag machen' }));
+    await waitFor(() => expect(card().textContent).toContain('Der Mittwoch ist jetzt ein Ruhetag.'));
+    expect(screen.queryByText('Heute ist Zug dran.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Schließen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Etwas anderes heute?' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Zurücknehmen oder verschieben' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Rückgängig' }));
+    await screen.findByText('Heute ist Zug dran.');
+    expect(card().textContent).not.toContain('Ruhetag');
   });
   it('a daytext of yesterday shows a saying', async () => {
     await boot([rec('daytext', 'today', { type: 'daytext', date: '2026-11-03', text: 'Gestriger Satz.', atMs: NOW - DAY })]);

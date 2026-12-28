@@ -40,6 +40,11 @@ describe('sayings', () => {
 });
 
 describe('dayLine', () => {
+  it('gives way to the saying once today holds something else, unless it is about a finished training', () => {
+    const body = { ...ok, plan: 'gym' };
+    const from = (b: object, plan?: string) => dayLine([rec(b)], 'p1', '2026-11-08', plan).fromCoach;
+    expect([from(body, 'gym'), from(body, 'rest'), from(body), from(ok, 'rest'), from({ ...body, about: 'kraft-1' }, 'rest')]).toEqual([true, false, true, true, true]);
+  });
   it('uses the coach text for today and the saying for an older record', () => {
     expect(dayLine([rec(ok)], 'p1', '2026-11-08')).toEqual({ text: ok.text, fromCoach: true });
     expect(dayLine([rec(ok)], 'p1', '2026-11-09')).toEqual({ text: sayingFor('p1', '2026-11-09'), fromCoach: false });

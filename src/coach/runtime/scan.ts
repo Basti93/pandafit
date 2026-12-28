@@ -15,6 +15,7 @@ import { daysOf, weeksOf } from '../health/aggregate';
 import { findingsOf } from '../health/findings';
 import { CoachTexts, HealthCoachText } from '../health/coach-text';
 import { exportHealth } from '../health/health-export';
+import { dayPlanKey } from '../../shared/day-text';
 import { DayCoachText, DayTexts, type DayInput as DayTextInput } from '../day-text';
 import { doneToday, exportDayText } from '../day-text-export';
 import { activityItems, exportActivities, kindOf } from '../activities-export';
@@ -135,7 +136,7 @@ export const createScan = (ctx: RuntimeCtx): (() => void) => {
       gesundheit: healthTexts.get(id)?.text ?? null,
       beschwerden: complaints.map((c) => c.text),
     };
-    return { date, done: doneToday(sessions, now), data, caution: complaints.length > 0 || findings.some((f) => f.tone === 'arzt') };
+    return { date, done: doneToday(sessions, now), data, caution: complaints.length > 0 || findings.some((f) => f.tone === 'arzt'), plan: dayPlanKey(heute) };
   };
   /** Without any data the web shows the saying; no AI call is spent on it. */
   const dayHasData = (i: DayTextInput): boolean => i.done.length > 0 || Object.values(i.data).some((v) => (Array.isArray(v) ? v.length > 0 : v !== null));
