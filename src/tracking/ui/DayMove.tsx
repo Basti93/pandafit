@@ -4,7 +4,7 @@ import { weekdayOfKey } from '../../shared/dates';
 import { addDays, mondayOf, planFor, planOfWeek, type PlanDay } from '../../shared/week-plan';
 import { applyMove, newViolations, type WeekMove } from '../../shared/week-move';
 import type { TrackingPort } from '../ports';
-import { moveMarkOf, moveWeekDays, undoMove } from '../week-move';
+import { moveMarkOf, moveText, moveWeekDays, undoMove } from '../week-move';
 import type { WeekResult } from '../week-take';
 import { RowCard } from './kit';
 import { planDayLabel } from './plan-text';
@@ -54,7 +54,7 @@ export function DayMove({ port, date, now, weekplans, movable }: { port: Trackin
     <>
       {undoable && !picking && !warn && (
         <div className="tk-histline" role="status">
-          <span className="muted">{undoable.dates.length > 1 ? `Du hast ${undoable.dates.map(weekdayOfKey).join(' und ')} getauscht.` : `Der ${weekdayOfKey(date)} ist jetzt ein Ruhetag.`}</span>
+          <span className="muted">{moveText(undoable)}</span>
           <button type="button" className="link" onClick={() => void run(() => undoMove(port, { weekStart, atMs: undoable.atMs, now: now() }))}>Rückgängig</button>
         </div>
       )}

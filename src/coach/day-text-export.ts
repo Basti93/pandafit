@@ -13,7 +13,7 @@ type Deps = {
   coachHere: (profileId: string) => boolean;
   noOpenRide: () => boolean;
   nowMs: number;
-  entry: (profileId: string) => { date: string; text: string | null; atMs: number; about?: string } | undefined;
+  entry: (profileId: string) => { date: string; text: string | null; atMs: number; about?: string; plan?: string } | undefined;
 };
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -32,7 +32,7 @@ export function exportDayText(d: Deps): string[] {
         if (!d.coachHere(id)) continue;
         const e = d.entry(id);
         if (!e || e.text === null) continue;
-        const next = { type: 'daytext', date: e.date, text: e.text, ...(e.about !== undefined ? { about: e.about } : {}) };
+        const next = { type: 'daytext', date: e.date, text: e.text, ...(e.about !== undefined ? { about: e.about } : {}), ...(e.plan !== undefined ? { plan: e.plan } : {}) };
         const have = d.store.all(id, 'daytext').find((r) => r.id === DAYTEXT_ID);
         if (have && !have.deleted && isObj(have.body)) {
           const { atMs: _at, ...rest } = have.body;

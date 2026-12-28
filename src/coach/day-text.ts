@@ -10,8 +10,8 @@ export type AskFn = (input: { prompt: string; systemPrompt: string; schema: obje
 
 /** A finished activity with today's local date. `text` looks like „Kraft Beine · 54 Min“. */
 export type DoneToday = { key: string; text: string; startMs: number };
-/** `data` is the JSON block for the prompt. `caution`: a complaint is active or a health finding has tone `arzt`. */
-export type DayInput = { date: string; done: DoneToday[]; data: object; caution: boolean };
+/** `data` is the JSON block for the prompt. `caution`: a complaint is active or a health finding has tone `arzt`. `plan`: `dayPlanKey` of today. */
+export type DayInput = { date: string; done: DoneToday[]; data: object; caution: boolean; plan: string };
 
 /** At most this many AI calls per profile and local day. */
 export const DAY_ASKS_MAX = 4;
@@ -58,7 +58,7 @@ export function guardDayText(text: string, input: string): string | null {
   return t;
 }
 
-export type DayEntry = { date: string; text: string | null; atMs: number; about?: string; asked: number; seen: string[] };
+export type DayEntry = { date: string; text: string | null; atMs: number; about?: string; plan?: string; asked: number; seen: string[] };
 
 /** The sentence per profile and day, in a file, so a restart never asks again for the same day or training. */
 export class DayTexts {
@@ -104,7 +104,7 @@ export class DayCoachText {
       // Counted before the call, so a crash during the call still counts.
       this.d.texts.set(profileId, { ...stored, asked: stored.asked + 1, seen: allSeen });
       const text = (await this.write(input, newest)) ?? PRAISE[hashOf(newest.key) % PRAISE.length]!;
-      this.d.texts.set(profileId, { date: input.date, text, atMs: this.d.nowMs(), about: newest.key, asked: stored.asked + 1, seen: allSeen });
+      this.d.texts.set(profileId, { date: input.date, text, atMs: this.d.nowMs(), about: newest.key, plan: input.plan, asked: stored.asked + 1, seen: allSeen });
       return text !== stored.text;
     } catch { return false; } finally { this.busy.delete(profileId); }
   }
@@ -113,10 +113,10 @@ export class DayCoachText {
     const seen = input.done.map((a) => a.key);
     const newest = [...input.done].sort((a, b) => b.startMs - a.startMs)[0];
     // Counted before the call, so a crash during the call still counts.
-    this.d.texts.set(profileId, { date: input.date, text: null, atMs: this.d.nowMs(), ...(newest ? { about: newest.key } : {}), asked: 1, seen });
+    this.d.texts.set(profileId, { date: input.date, text: null, atMs: this.d.nowMs(), ...(newest ? { about: newest.key } : {}), plan: input.plan, asked: 1, seen });
     const written = await this.write(input, newest);
     const text = written ?? (newest ? PRAISE[hashOf(newest.key) % PRAISE.length]! : null);
-    this.d.texts.set(profileId, { date: input.date, text, atMs: this.d.nowMs(), ...(newest ? { about: newest.key } : {}), asked: 1, seen });
+    this.d.texts.set(profileId, { date: input.date, text, atMs: this.d.nowMs(), ...(newest ? { about: newest.key } : {}), plan: input.plan, asked: 1, seen });
     return text !== (stored?.text ?? null);
   }
 

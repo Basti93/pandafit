@@ -10,7 +10,7 @@ let file: string;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-daytext-')); file = path.join(dir, 'day', 'texts.json'); });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-const input = (over: Partial<DayInput> = {}): DayInput => ({ date: '2026-11-08', done: [], data: { woche: 'ruhig' }, caution: false, ...over });
+const input = (over: Partial<DayInput> = {}): DayInput => ({ date: '2026-11-08', done: [], data: { woche: 'ruhig' }, caution: false, plan: 'gym', ...over });
 const train = (key: string, startMs: number) => ({ key, text: 'Kraft Beine · 54 Min', startMs });
 
 const make = (reply: (n: number) => unknown) => {
@@ -54,6 +54,16 @@ describe('DayCoachText', () => {
     expect(b.texts.get('p')).toMatchObject({ date: '2026-11-08', text: 'Ein ruhiger Start.', asked: 1 });
     expect(await b.coach.tick('p', input({ date: '2026-11-09' }))).toBe(true);
     expect(b.prompts).toHaveLength(1);
+  });
+
+  it('keeps the plan day the sentence was written for, and a changed plan costs no call', async () => {
+    const a = make(says('Heute ist Zug dran.'));
+    await a.coach.tick('p', input());
+    expect(await a.coach.tick('p', input({ plan: 'rest' }))).toBe(false);
+    expect(a.prompts).toHaveLength(1);
+    expect(a.texts.get('p')).toMatchObject({ text: 'Heute ist Zug dran.', plan: 'gym' });
+    await a.coach.tick('p', input({ plan: 'rest', done: [train('kraft-1', 5)] }));
+    expect(a.texts.get('p')).toMatchObject({ about: 'kraft-1', plan: 'rest' });
   });
 
   it('does not ask again for a training seen in the morning or before a restart', async () => {

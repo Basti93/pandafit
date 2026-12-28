@@ -27,7 +27,7 @@ import type { MealAt } from '../essen/meals-view';
 import { BoMessages, type BoMessage } from '../today/BoMessages';
 import { CoachLine } from '../today/CoachLine';
 import { dayClip } from '../../tracking/ui/panda-day';
-import { dayLine } from '../../shared/day-text';
+import { dayLine, dayPlanKey } from '../../shared/day-text';
 import { ridesOf } from '../../tracking/ui/bike-view';
 import { lastFeedback } from '../../tracking/ui/last-feedback';
 import { HabitCard, useHabit } from '../../tracking/ui/HabitCard';
@@ -168,7 +168,7 @@ export function Heute({ goTraining, goRun, goBike, goCoach, goQuestion, skipQues
     </div>
   ) });
   messages.push({ key: 'day', show: (more) => (
-    <CoachLine still={!!open} text={dayLine(daytexts, account, dayKey).text} onAsk={goCoach} onProposal={proposals.length > 0 ? goCoach : undefined} more={more}
+    <CoachLine still={!!open} text={dayLine(daytexts, account, dayKey, weekplans === null ? undefined : dayPlanKey(today)).text} onAsk={goCoach} onProposal={proposals.length > 0 ? goCoach : undefined} more={more}
       pose={dayReady ? dayClip({ today, dateKey: dayKey, mobility: !!session, finisher: !!finisher, open: !!open, offset: 0 }) ?? 'greet' : undefined} />
   ) });
   if (afterLine) messages.push({ key: 'after', show: (more) => <BoBubble portrait="mini" more={more}>{afterLine}</BoBubble> });

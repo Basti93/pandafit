@@ -1,4 +1,5 @@
 import type { TrackedRecord } from './records';
+import type { PlanDay } from './week-plan';
 
 /**
  * The coach's sentence for today, one record per profile written by the coach server. The web shows `text` only when
@@ -7,9 +8,14 @@ import type { TrackedRecord } from './records';
 export const DAYTEXT_ID = 'today';
 export const DAY_TEXT_MAX = 220;
 const ABOUT_MAX = 200;
+const PLAN_MAX = 200;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-export type DayText = { type: 'daytext'; date: string; text: string; atMs: number; about?: string };
+export type DayText = { type: 'daytext'; date: string; text: string; atMs: number; about?: string; plan?: string };
+
+/** What the plan holds for a day, to tell whether a sentence was written for the same one. */
+export const dayPlanKey = (d: PlanDay | null): string =>
+  (d ? JSON.stringify([d.sport, d.hardness, d.legs ?? null, d.template ?? null, d.also ? [d.also.sport, d.also.hardness, d.also.minutes ?? null] : null]) : '');
 
 /** Words that put pressure on a person; no coach sentence and no saying may contain one (lower case, substring). */
 export const PRESSURE_WORDS: readonly string[] = ['musst', 'müssen', 'endlich', 'keine ausrede', 'faul', 'schwach', 'versagt', 'disziplin', 'schuld'];
@@ -19,12 +25,13 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object
 /** The body, or null when it is not whole. */
 export function readDayText(body: unknown): DayText | null {
   if (!isObj(body) || body.type !== 'daytext') return null;
-  const { date, text, atMs, about } = body;
+  const { date, text, atMs, about, plan } = body;
   if (typeof date !== 'string' || !DATE.test(date)) return null;
   if (typeof text !== 'string' || text.length < 1 || text.length > DAY_TEXT_MAX) return null;
   if (typeof atMs !== 'number' || !Number.isFinite(atMs) || atMs < 0) return null;
   if (about !== undefined && (typeof about !== 'string' || about.length > ABOUT_MAX)) return null;
-  return { type: 'daytext', date, text, atMs, ...(about !== undefined ? { about } : {}) };
+  if (plan !== undefined && (typeof plan !== 'string' || plan.length > PLAN_MAX)) return null;
+  return { type: 'daytext', date, text, atMs, ...(about !== undefined ? { about } : {}), ...(plan !== undefined ? { plan } : {}) };
 }
 
 /** Calm, short, du-form, original. No digits, no pressure words. */
@@ -79,10 +86,14 @@ export function sayingFor(seed: string, date: string): string {
   return SAYINGS[(hashOf(`${seed}|`) + (DATE.test(date) ? dayNumber(date) : hashOf(date))) % n]!;
 }
 
-/** The coach's text when the record is from `date`, else the saying. */
-export function dayLine(records: TrackedRecord[] | null, seed: string, date: string): { text: string; fromCoach: boolean } {
+/**
+ * The coach's text when the record is from `date`, else the saying. A text written for another plan day (`plan`, once known)
+ * gives way to the saying too; one about a finished training stays right whatever the plan says.
+ */
+export function dayLine(records: TrackedRecord[] | null, seed: string, date: string, plan?: string): { text: string; fromCoach: boolean } {
   const rec = (records ?? []).find((r) => r.id === DAYTEXT_ID && !r.deleted);
   const body = rec ? readDayText(rec.body) : null;
-  if (body && body.date === date) return { text: body.text, fromCoach: true };
+  const otherPlan = body !== null && body.about === undefined && body.plan !== undefined && plan !== undefined && body.plan !== plan;
+  if (body && body.date === date && !otherPlan) return { text: body.text, fromCoach: true };
   return { text: sayingFor(seed, date), fromCoach: false };
 }
