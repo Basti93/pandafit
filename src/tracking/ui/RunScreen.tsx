@@ -11,7 +11,7 @@ import { manualRunId, paceText, runSendId, weekFp, type PlannedRun, type RunGarm
 import type { TrackingPort } from '../ports';
 import { usePortRecords } from './hooks';
 import { writeSettings } from './RunSettingsCard';
-import { DAY_NAMES, DAY_SHORT, dateKeyOf, kmFromKm, nextUpdatedMs, runTrendSentence, runView } from './run-view';
+import { DAY_NAMES, DAY_SHORT, dateKeyOf, kmFromKm, nextUpdatedMs, runTrendSentence, runView, weekRuns } from './run-view';
 
 const KIND: Record<PlannedRun['kind'], string> = { easy: 'Ruhiger Lauf', long: 'Langer, ruhiger Lauf', test: 'Testlauf über 30 Minuten' };
 const CHANGED = 'Der Plan hat sich geändert. Bitte bestätige noch einmal, dann geht die neue Version an Garmin.';
@@ -225,6 +225,7 @@ function ManualForm({ plannedOn, now, onSave, onClose }: { plannedOn: (date: str
 /** The run page, shared by the phone and the Mac. Only records in, only records out. */
 export function RunScreen({ port, now, newId }: { port: TrackingPort; now: () => number; newId: () => string }) {
   const q = usePortRecords(port, 'run');
+  const weekplans = usePortRecords(port, 'weekplan').records;
   const [sheet, setSheet] = useState<'entry' | 'development' | 'settings' | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
   const [thanked, setThanked] = useState<string | null>(null);
@@ -242,9 +243,11 @@ export function RunScreen({ port, now, newId }: { port: TrackingPort; now: () =>
   const paused = status.complaint === 'pause';
   const gentle = status.complaint === 'half' || view.settings?.answers?.pain === true;
   const todayKey = dateKeyOf(now());
-  const today = !paused ? week?.runs.find((r) => r.date === todayKey) ?? null : null;
+  const runs = paused ? [] : weekRuns(q.records, weekplans ?? [], now());
+  const today = runs.find((r) => r.date === todayKey) ?? null;
   // The card always names its day: today's run, else the next one ahead.
-  const upcoming = !paused ? week?.runs.filter((r) => r.date >= todayKey).sort((a, b) => a.date.localeCompare(b.date))[0] ?? null : null;
+  const upcoming = runs.filter((r) => r.date >= todayKey).sort((a, b) => a.date.localeCompare(b.date))[0] ?? null;
+  // The coach compares with its whole plan, so runs hidden by a move count here too.
   const fp = week ? weekFp(week.runs) : '';
   const sendRec = week ? byId(runSendId(week.week)) : undefined;
   const sendBody = sendRec && !sendRec.deleted ? (sendRec.body as RunSendBody) : null;
@@ -319,7 +322,7 @@ export function RunScreen({ port, now, newId }: { port: TrackingPort; now: () =>
       {status.on && hasDevelopment && <RowCard icon="entwicklung" kicker="Deine Entwicklung" title={trend ?? 'Entwicklung ansehen'} onClick={() => setSheet('development')} />}
       {status.on && savedNote && !firstQuestions && <p role="status" className="muted">{savedNote}</p>}
       {status.on && sheet === 'entry' && (
-        <ManualForm plannedOn={(d) => (paused ? null : week?.runs.find((r) => r.date === d) ?? null)} now={now()} onClose={close}
+        <ManualForm plannedOn={(d) => runs.find((r) => r.date === d) ?? null} now={now()} onClose={close}
           onSave={(r) => put(manualRunId(newId()), { type: 'manual', ...r, runType: 'running' } satisfies ManualRunBody)} />
       )}
       {status.on && sheet === 'development' && <Development n={numbers} reviews={view.reviews} onClose={close} />}

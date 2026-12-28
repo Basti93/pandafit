@@ -143,6 +143,18 @@ describe('DaySheet moving', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Verschieben' }));
     expect(screen.queryByRole('button', { name: /Mittwoch/ })).toBeNull();
   });
+  it('a day with a running workout is neither source nor target', async () => {
+    const running = rec('workout', 'w1', { id: 'w1', title: 'Oberkörper', startMs: NOW - 600_000, endMs: null, source: 'pandafit', exercises: [] });
+    // Friday first: once its button is there, everything is loaded.
+    show([stored(), running], dates[4]!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Verschieben' }));
+    expect(screen.queryByRole('button', { name: /Mittwoch/ })).toBeNull();
+    cleanup();
+    show([stored(), running], dates[2]!);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(button('Verschieben')).toBeNull();
+    expect(button('Ruhetag machen')).toBeNull();
+  });
   it('a past day, Spontan mode and a week without a plan have no buttons', async () => {
     for (const [seed, date, spontaneous] of [[[stored()], dates[1]!, false], [[stored()], dates[4]!, true], [[], dates[4]!, false]] as const) {
       const { sheet } = show([...seed], date, spontaneous);

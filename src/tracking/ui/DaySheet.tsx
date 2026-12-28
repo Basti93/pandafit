@@ -77,7 +77,7 @@ export function DaySheet({ port, date, now, spontaneous, onClose }: { port: Trac
             {gym.exercises.length > 0 && <p className="muted tk-clamp">{gym.exercises.map((e) => e.title).join(', ')}</p>}
           </>
         )}
-        {future && !spontaneous && loaded && <DayMove port={port} date={date} now={now} weekplans={weekplans} movable={(d) => d >= today && !dayDone(d, merged, mobility)} />}
+        {future && !spontaneous && loaded && <DayMove port={port} date={date} now={now} weekplans={weekplans} movable={(d) => d >= today && !dayDone(d, merged, workouts, mobility)} />}
         {future && !plan && runs.length === 0 && !doneAny && <p className="muted">Für diesen Tag ist noch nichts geplant.</p>}
       </div>
     </Sheet>
