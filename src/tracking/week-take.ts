@@ -25,16 +25,35 @@ const takenDays = (proposal: WeekProposal, prior: unknown): PlanDay[] => {
   });
 };
 
+/** `shownMs`: when the proposal was made, i.e. the time of its chat message. */
+export type WeekTake = { proposal: WeekProposal; changeId: string; shownMs: number; now: number };
+
 /**
- * Takes a week proposal: the stored plan is kept as `prior` so the take can be undone. Refused when the stored plan changed
- * after the proposal was made (`shownMs` = when the proposal was made, i.e. the time of its chat message).
+ * The write that takes a week proposal, the same for the button and for a yes in the chat. null when the stored plan changed after
+ * the proposal was made; a plan that was removed since then (its section ended) holds nothing to protect and does not refuse.
  */
-export async function takeWeekPlan(port: TrackingPort, p: { proposal: WeekProposal; changeId: string; shownMs: number; now: number }): Promise<WeekResult> {
-  const have = await storedOf(port, p.proposal.weekStart);
-  if ((have?.updatedMs ?? 0) > p.shownMs) return { ok: false, reason: TAKE_REFUSED };
+export function weekTakeWrite(have: TrackedRecord | undefined, p: WeekTake): TrackedRecord | null {
+  if (have && !have.deleted && have.updatedMs > p.shownMs) return null;
   const prior = have && !have.deleted && isObj(have.body) ? plain(have.body) : undefined;
   const body = { ...p.proposal, days: takenDays(p.proposal, prior), fromMessage: p.changeId, acceptedMs: p.now, takenFrom: p.changeId, ...(prior ? { prior } : {}), baseMs: have?.updatedMs ?? 0 };
-  const r = await port.put({ kind: 'weekplan', id: p.proposal.weekStart, updatedMs: Math.max(p.now, (have?.updatedMs ?? 0) + 1), deleted: false, body });
+  return { kind: 'weekplan', id: p.proposal.weekStart, updatedMs: Math.max(p.now, (have?.updatedMs ?? 0) + 1), deleted: false, body };
+}
+
+/** Whether the stored plan already trains the same as the proposal; notes, fixed marks and templates do not count. */
+export function sameTraining(have: TrackedRecord | undefined, proposal: WeekProposal): boolean {
+  const stored = have && !have.deleted ? parseProposal(have.body) : null;
+  const key = (days: PlanDay[]) => JSON.stringify(days.map((d) => [d.date, d.sport, d.hardness, d.legs === true, d.long === true, d.also ? [d.also.sport, d.also.hardness, d.also.minutes ?? null] : null]));
+  return !!stored && key(stored.days) === key(proposal.days);
+}
+
+/**
+ * Takes a week proposal: the stored plan is kept as `prior` so the take can be undone. Refused when the stored plan changed
+ * after the proposal was made.
+ */
+export async function takeWeekPlan(port: TrackingPort, p: WeekTake): Promise<WeekResult> {
+  const write = weekTakeWrite(await storedOf(port, p.proposal.weekStart), p);
+  if (!write) return { ok: false, reason: TAKE_REFUSED };
+  const r = await port.put(write);
   return r.kept ? { ok: true } : { ok: false, reason: TAKE_REFUSED };
 }
 

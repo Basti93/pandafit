@@ -2,6 +2,7 @@ import { blockDates, blockRecord, blockWeeks, readBlock, type BlockBody } from '
 import { FRAME_ID, readFrame, frameRecord } from './frame';
 import { above } from './exercise-links';
 import type { TrackedRecord } from './records';
+import type { PlanDay } from './week-plan';
 
 export const BLOCK_UNDO_REFUSED = 'Das geht nicht, weil ein Wochenplan des Abschnitts danach geändert wurde.';
 
@@ -15,6 +16,19 @@ const plain = (body: Record<string, unknown>): Record<string, unknown> => {
 const frameBody = (frame: readonly TrackedRecord[]) => {
   const r = frame.find((x) => x.kind === 'frame' && x.id === FRAME_ID && !x.deleted);
   return { rec: r, body: r ? readFrame(r.body) : null };
+};
+
+/** Whether the stored week is still the one the take `taken` wrote. A plan taken before the days carried their template has the same days without it. */
+const isTakenWeek = (have: TrackedRecord, days: PlanDay[], taken: string): boolean => {
+  if (have.deleted || !isObj(have.body) || have.body.takenFrom !== taken) return false;
+  const stored = JSON.stringify(have.body.days);
+  return stored === JSON.stringify(days) || stored === JSON.stringify(days.map(({ template: _t, ...d }) => d));
+};
+/** The week as it was before the take: `prior`, or removed when there was none. */
+const restoredWeek = (have: TrackedRecord, taken: string, nowMs: number): TrackedRecord => {
+  const body = have.body as Record<string, unknown>;
+  const prior = isObj(body.prior) ? plain(body.prior) : null;
+  return { kind: 'weekplan', id: have.id, updatedMs: above(nowMs, have), deleted: prior === null, body: prior ? { ...prior, undoneFrom: taken } : body };
 };
 
 /**
@@ -69,11 +83,8 @@ export function blockUndoWrites(o: { block: TrackedRecord; frame: readonly Track
     const have = storedWeek(o.plans, week.weekStart);
     // Restored by an undo that stopped on the way: the retry leaves it as it is.
     if (have && isObj(have.body) && (have.deleted ? have.body.takenFrom === taken : have.body.undoneFrom === taken)) continue;
-    // A plan taken before the days carried their template has the same days without it.
-    const same = (days: unknown): boolean => JSON.stringify((have?.body as Record<string, unknown> | undefined)?.days) === JSON.stringify(days);
-    if (!have || have.deleted || !isObj(have.body) || have.body.takenFrom !== taken || (!same(week.days) && !same(week.days.map(({ template: _t, ...d }) => d)))) return { refused: BLOCK_UNDO_REFUSED };
-    const prior = isObj(have.body.prior) ? plain(have.body.prior) : null;
-    restores.push({ kind: 'weekplan', id: week.weekStart, updatedMs: above(o.nowMs, have), deleted: prior === null, body: prior ? { ...prior, undoneFrom: taken } : have.body });
+    if (!have || !isTakenWeek(have, week.days, taken)) return { refused: BLOCK_UNDO_REFUSED };
+    restores.push(restoredWeek(have, taken, o.nowMs));
   }
   const { rec: frameRec, body: f } = frameBody(o.frame);
   // The section is deleted last: if a write fails on the way, it stays active and the undo can be tried again.
@@ -93,11 +104,17 @@ const frameWith = (frame: readonly TrackedRecord[], mode: 'week' | 'spontaneous'
  * The natural end of a section: the frame goes back to the earlier mode, but only while it is still the one the take wrote;
  * then the section is `ended`. The frame comes first and the section last. null when the section is not `active`.
  */
-export function blockEndWrites(o: { block: TrackedRecord; frame: readonly TrackedRecord[]; nowMs: number }): TrackedRecord[] | null {
+export function blockEndWrites(o: { block: TrackedRecord; frame: readonly TrackedRecord[]; nowMs: number; /** The rider ends it early: the plans of the weeks after `monday` go, unless they were changed since the take. Without: the plans stay. */ early?: { plans: readonly TrackedRecord[]; monday: string } }): TrackedRecord[] | null {
   const body = o.block.deleted ? null : readBlock(o.block.body);
   if (!body || body.state !== 'active') return null;
   const { rec, body: f } = frameBody(o.frame);
   const writes: TrackedRecord[] = [];
+  if (o.early && body.takenFrom) {
+    for (const week of blockWeeks(body)) {
+      const have = week.weekStart > o.early.monday ? storedWeek(o.early.plans, week.weekStart) : undefined;
+      if (have && isTakenWeek(have, week.days, body.takenFrom)) writes.push(restoredWeek(have, body.takenFrom, o.nowMs));
+    }
+  }
   if (rec && f && body.priorMode && f.mode !== body.priorMode && body.frameMs !== undefined && rec.updatedMs === body.frameMs) {
     const w = frameWith(o.frame, body.priorMode, o.nowMs);
     if (w) writes.push(w);
