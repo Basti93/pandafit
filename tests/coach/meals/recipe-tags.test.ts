@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canonicalIngredient, facetOf, hardTags, labelOf, mergeTags, readTagAnswer, saisonOf, slotsFrom, TAG_SYSTEM_PROMPT, tagInputHash, vocabIds } from '../../../src/coach/meals/recipe-tags';
+import { allTags, completeTags, canonicalIngredient, facetOf, hardTags, labelOf, mergeTags, readTagAnswer, saisonOf, slotsFrom, TAG_SYSTEM_PROMPT, tagInputHash, vocabIds } from '../../../src/coach/meals/recipe-tags';
 import { ftsQuery } from '../../../src/coach/meals/recipe-search';
 
 const ing = (name: string, amount = 100, unit: 'g' | 'Stk' = 'g') => ({ name, amount, unit, section: 'Vorrat' as const });
@@ -61,7 +61,7 @@ describe('reading the AI answer', () => {
     expect(got.get('a')).toMatchObject({ kueche: null, soft: ['eine-pfanne'], mahlzeit: ['mittag'] });
   });
   it('leaves out a recipe missing a required facet, and rubbish', () => {
-    expect(readTagAnswer({ rezepte: [{ ...ok, art: null }] }, ['a']).size).toBe(0);
+    expect(readTagAnswer({ rezepte: [{ ...ok, art: 'x' }] }, ['a']).size).toBe(0);
     expect(readTagAnswer({ rezepte: [{ ...ok, eiweiss: 'x' }] }, ['a']).size).toBe(0);
     // No meal at all is a clear verdict (the gate removes it), not a gap.
     expect(readTagAnswer({ rezepte: [{ ...ok, mahlzeit: [], art: null }] }, ['a']).get('a')).toMatchObject({ mahlzeit: [], art: '' });
@@ -70,6 +70,14 @@ describe('reading the AI answer', () => {
     expect(readTagAnswer({ rezepte: [noBalance] }, ['a']).size).toBe(0);
     expect(readTagAnswer({ rezepte: [{ ...ok, ausgewogen: 'super' }] }, ['a']).size).toBe(0);
     expect(readTagAnswer('nein', ['a']).size).toBe(0);
+  });
+  it('takes null for an unclear art or protein source, as the prompt asks for', () => {
+    const got = readTagAnswer({ rezepte: [{ ...ok, art: null, eiweiss: null }] }, ['a']).get('a')!;
+    expect(got).toMatchObject({ mahlzeit: ['mittag'], art: '', eiweiss: '' });
+    expect(completeTags(got)).toBe(true);
+    const tags = mergeTags(got, { ernaehrung: ['vegetarisch'], saison: ['ganzjaehrig'], eigenschaft: [] });
+    expect(tags.art).toBe('sonstiges');
+    expect(allTags(tags).some((t) => t.facet === 'eiweiss')).toBe(false);
   });
   it('takes a clear "wenig" or "no main meal" even without a complete classification', () => {
     const cake = readTagAnswer({ rezepte: [{ ...ok, mahlzeit: ['backen'], art: null, eiweiss: null, ausgewogen: 'wenig' }] }, ['a']).get('a')!;

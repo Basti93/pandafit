@@ -17,7 +17,7 @@ export const FACETS: readonly Facet[] = ['mahlzeit', 'art', 'kueche', 'eiweiss',
 export type Tags = { mahlzeit: string[]; art: string; kueche: string | null; eiweiss: string; ernaehrung: string[]; eigenschaft: string[]; saison: string[] };
 /**
  * What the AI decides. `vegetarisch` is its verdict with a short reason; a recipe is plannable only with `true`. For a `false` verdict
- * the other facets may be empty (the recipe is removed anyway). `ausgewogen` is how balanced a meal is; a classification made before it
+ * the other facets may be empty (the recipe is removed anyway). An empty `art` or `eiweiss` means the AI found it unclear. `ausgewogen` is how balanced a meal is; a classification made before it
  * existed has none (and keeps serving until it is asked again).
  */
 export type AiTags = { mahlzeit: string[]; art: string; kueche: string | null; eiweiss: string; soft: string[]; vegetarisch: boolean; grund: string; ausgewogen: Ausgewogen };
@@ -42,7 +42,7 @@ export function facetOf(id: string): Facet | null {
 }
 export const allTags = (t: Tags): { facet: Facet; tag: string }[] => [
   ...t.mahlzeit.map((tag) => ({ facet: 'mahlzeit' as const, tag })), { facet: 'art' as const, tag: t.art }, ...(t.kueche ? [{ facet: 'kueche' as const, tag: t.kueche }] : []),
-  { facet: 'eiweiss' as const, tag: t.eiweiss }, ...t.ernaehrung.map((tag) => ({ facet: 'ernaehrung' as const, tag })),
+  ...(t.eiweiss ? [{ facet: 'eiweiss' as const, tag: t.eiweiss }] : []), ...t.ernaehrung.map((tag) => ({ facet: 'ernaehrung' as const, tag })),
   ...t.eigenschaft.map((tag) => ({ facet: 'eigenschaft' as const, tag })), ...t.saison.map((tag) => ({ facet: 'saison' as const, tag })),
 ];
 /** Readable labels of all tags, for search. */
@@ -91,7 +91,7 @@ export function mergeTags(ai: AiTags, hard: ReturnType<typeof hardTags>): Tags {
   const allowed = new Set(tagAi().soft);
   const soft = ai.soft.filter((s) => allowed.has(s));
   return {
-    mahlzeit: ai.mahlzeit, art: ai.art, kueche: ai.kueche, eiweiss: ai.eiweiss, ernaehrung: hard.ernaehrung,
+    mahlzeit: ai.mahlzeit, art: ai.art || 'sonstiges', kueche: ai.kueche, eiweiss: ai.eiweiss, ernaehrung: hard.ernaehrung,
     eigenschaft: [...new Set([...hard.eigenschaft, ...soft])], saison: hard.saison,
   };
 }
@@ -174,7 +174,7 @@ export function buildTagPrompt(batch: TagInput[]): string {
 
 /**
  * The AI's answer as classifications by recipe id. Unknown ids are dropped; a recipe is only in the result when mahlzeit (at least one),
- * art and eiweiss are valid vocabulary ids, and `vegetarisch` is a boolean with a `grund` text and `ausgewogen` is one of gut/mittel/wenig.
+ * art and eiweiss are vocabulary ids or null (the prompt asks for null when unclear), and `vegetarisch` is a boolean with a `grund` text and `ausgewogen` is one of gut/mittel/wenig.
  * Anything missing means the recipe stays without tags and is asked again later. A clear "not vegetarian", "wenig" or "no main meal"
  * counts even without valid tags (the recipe is removed anyway, or an own recipe is asked again; see `completeTags`).
  */
@@ -196,7 +196,7 @@ export function readTagAnswer(raw: unknown, asked: readonly string[]): Map<strin
     const eiweiss = x.eiweiss && vocabIds('eiweiss').includes(x.eiweiss) ? x.eiweiss : '';
     // No meal at all, or clearly not balanced: the verdict counts even without a complete classification (the gate removes it; an own recipe is asked again).
     const clear = ausgewogen === 'wenig' || slotsFrom(mahlzeit).length === 0;
-    if (!clear && (mahlzeit.length === 0 || !art || !eiweiss)) continue;
+    if (!clear && ((x.art !== null && !art) || (x.eiweiss !== null && !eiweiss))) continue;
     out.set(x.id, {
       mahlzeit, art, eiweiss, ausgewogen,
       kueche: x.kueche && vocabIds('kueche').includes(x.kueche) ? x.kueche : null,
@@ -206,8 +206,8 @@ export function readTagAnswer(raw: unknown, asked: readonly string[]): Map<strin
   return out;
 }
 
-/** Whether the classification is complete enough to store tags: a meal, an art and a protein source. */
-export const completeTags = (a: AiTags): boolean => a.mahlzeit.length > 0 && a.art !== '' && a.eiweiss !== '';
+/** Whether the classification is complete enough to store tags: a meal. An unclear art is "sonstiges", an unclear protein source gets no tag. */
+export const completeTags = (a: AiTags): boolean => a.mahlzeit.length > 0;
 
 export type TagAsk = (input: { prompt: string; systemPrompt: string; schema: object; timeoutMs?: number }) => Promise<unknown>;
 
