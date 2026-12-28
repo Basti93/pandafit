@@ -103,6 +103,18 @@ test('a planned run shows minutes and pulse cap; only a test run adds what count
   expect((await screen.findByRole('region', { name: 'Heute' })).textContent).toContain('Heute zählt die Strecke in den 30 Minuten.');
 });
 
+test('a day made a rest day shows no run any more, but the week is still sent with the whole plan', async () => {
+  const days = Array.from({ length: 7 }, (_, i) => ({ date: `2026-11-0${2 + i}`, sport: 'rest', hardness: 'easy', fixed: false }));
+  const moved: TrackedRecord = { kind: 'weekplan', id: WEEK, updatedMs: 5, deleted: false, body: { weekStart: WEEK, days, acceptedMs: 1, move: { dates: ['2026-11-04'], days, atMs: 5 } } };
+  const week = weekBody(undefined, garminOf());
+  const { port, map } = fakePort([rec('status', statusBody({ garmin: true })), rec(`week-${WEEK}`, week), moved]);
+  render(<RunScreen port={port} {...ids} />);
+  expect((await screen.findByRole('region', { name: 'Nächster Lauf' })).textContent).toContain('45 Minuten');
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Heute' })).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: 'An Garmin senden' }));
+  await waitFor(() => expect(bodyOf(map, `send-${WEEK}`)).toMatchObject({ fp: weekFp(week.runs) }));
+});
+
 test('on another day a test run says the weekday instead of Heute', async () => {
   const { port } = fakePort([rec('status', statusBody()), rec(`week-${WEEK}`, weekBody([planned({ date: '2026-11-06', kind: 'test', counts: 'Heute zählt die Strecke in den 30 Minuten.' })]))]);
   render(<RunScreen port={port} {...ids} />);

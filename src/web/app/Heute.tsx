@@ -198,7 +198,7 @@ export function Heute({ goTraining, goRun, goBike, goCoach, goQuestion, skipQues
             text="Krafttraining, Laufen und Essen schaltest du im Profil ein. Die Woche planst du dann mit Bo."
             primary={{ label: 'Woche planen', onClick: goCoach }} secondary={{ label: 'Im Profil auswählen', onClick: goProfile }} more={mobilityRow} />
         ) : <TodayCard port={port} weekplans={weekplans} runs={runs} nowMs={now} gym={gym} onRun={goRun} bike={bike} extra={mobilityRow}
-          onMove={week.spontaneous || dayDone(dayKey, mergedActivities(activities, workouts), mobility) ? undefined : () => setSheetDate(dayKey)} />}
+          onMove={week.spontaneous || dayDone(dayKey, mergedActivities(activities, workouts), workouts, mobility) ? undefined : () => setSheetDate(dayKey)} />}
       {skipFailed && <p role="alert" className="tk-note">Das ging gerade nicht. Versuch es gleich nochmal.</p>}
       <BoMessages messages={messages} />
       {meals && goMeal && <DayMeals port={port} now={env.now} onOpen={goMeal} />}
