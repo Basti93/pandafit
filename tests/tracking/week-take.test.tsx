@@ -117,3 +117,15 @@ test('screen: when the undo is not possible any more the reason stands there ins
   expect(await screen.findByText(UNDO_REFUSED)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Rückgängig' })).toBeNull();
 });
+
+test('a strength day keeps the section template it held, and the take can still be undone', async () => {
+  // Monday and Thursday were swapped by hand: Monday now holds the second template.
+  const held = weekDates('2026-11-02').map((date, i) => ({ date, sport: i === 0 || i === 3 ? 'gym' : 'bike', hardness: 'easy', fixed: false, ...(i === 0 ? { template: 1 } : i === 3 ? { template: 0 } : {}) }));
+  const { port, map } = fakePort([{ ...old, body: { weekStart: '2026-11-02', days: held, fromMessage: 'old', acceptedMs: 5 } }]);
+  const templates = () => (map.get('weekplan:2026-11-02')!.body as { days: { template?: number }[] }).days.map((d) => d.template);
+  const wed = { weekStart: '2026-11-02', days: held.map(({ template: _t, ...d }, i) => (i === 2 ? { ...d, sport: 'rest' } : d)) } as never;
+  await takeWeekPlan(port, { proposal: wed, changeId: 'c1', shownMs: 5, now: NOW });
+  expect(templates()).toEqual([1, undefined, undefined, 0, undefined, undefined, undefined]);
+  expect(await undoWeekPlan(port, { proposal: wed, changeId: 'c1', now: NOW })).toEqual({ ok: true });
+  expect((map.get('weekplan:2026-11-02')!.body as { days: unknown }).days).toEqual(held);
+});

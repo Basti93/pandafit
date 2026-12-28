@@ -48,7 +48,7 @@ import { addDays, planFor, type Sport } from '../../shared/week-plan';
 import { runView } from '../../tracking/ui/run-view';
 import { newestNotes, type ChangeNote } from '../../shared/change-notes';
 import { type NextStep, type PublishedAdvice, type StatsBody } from '../../shared/stats';
-import { todayAdvice } from '../../shared/today';
+import { planKeyOf, todayAdvice } from '../../shared/today';
 import { AccountSync } from '../tracking/mac-sync';
 import { mergedHealth, mergedStrength } from '../tracking/strength-source';
 import { MealCoach, usualTrainingDays } from '../meals/meal-coach';
@@ -197,7 +197,8 @@ export const createCoachRuntime = (opts: RuntimeOptions): CoachRuntime => {
     try {
       const ctx = todayContextOf(id);
       const date = dateKey(nowMs());
-      return { ...todayAdvice({ ...ctx, date, planDay: planFor(records.all(id, 'weekplan'), date) }), date, mode: ctx.frame.mode };
+      const planDay = planFor(records.all(id, 'weekplan'), date);
+      return { ...todayAdvice({ ...ctx, date, planDay }), date, mode: ctx.frame.mode, plan: planKeyOf(planDay) };
     } catch { return null; }
   };
   /** The person's maximum heart rate: the own value, else Tanaka from the birth date of the profile or the watch; null when unknown. */

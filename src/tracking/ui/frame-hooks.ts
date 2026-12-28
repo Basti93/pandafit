@@ -4,7 +4,7 @@ import type { Exercise } from '../../shared/exercises';
 import { frameOf, frameRecord, type Frame, type FrameBody } from '../../shared/frame';
 import { LEG_MUSCLES } from '../../shared/legs';
 import { addDays, planFor } from '../../shared/week-plan';
-import { todayAdvice, type TodayAdvice } from '../../shared/today';
+import { planKeyOf, todayAdvice, type TodayAdvice } from '../../shared/today';
 import type { RunWeekBody } from '../../shared/run';
 import type { RideBody } from '../../shared/bike';
 import type { LoggedWorkout } from '../../shared/records';
@@ -64,17 +64,19 @@ export function useTodayAdvice(port: TrackingPort, nowMs: number): { advice: Tod
     const weeks = (runs ?? []).map((r) => r.body as RunWeekBody).filter((b) => b && b.type === 'week' && Array.isArray(b.runs));
     return ratingsFromRecords(finishedWorkouts(workouts), weeks, catalog, Array.from({ length: DAYS_BACK + 1 }, (_, i) => addDays(date, -i)), ridesOf(rideRecords).map((r) => r.body));
   }, [workouts, runs, catalog, date, rideRecords]);
-  // The coach's advice for today counts when it is there (it knows the bike rides); else the app's own.
+  const planDay = useMemo(() => planFor(weekplans ?? [], date), [weekplans, date]);
+  // The coach's advice for today counts when it is there (it knows the bike rides) and made for the plan day as it is now; else the app's own.
   const published = useMemo(() => {
     const r = (stats ?? []).find((x) => x.kind === 'stats' && x.id === 'stats' && !x.deleted);
     const a = r ? readStats(r.body)?.advice : undefined;
     if (!a || a.date !== date || a.mode !== fr.frame.mode) return null;
-    const { date: _d, mode: _m, ...rest } = a;
+    if (weekplans && a.mode === 'week' && a.plan !== undefined && a.plan !== planKeyOf(planDay)) return null;
+    const { date: _d, mode: _m, plan: _p, ...rest } = a;
     return rest as TodayAdvice;
-  }, [stats, date, fr.frame.mode]);
+  }, [stats, date, fr.frame.mode, weekplans, planDay]);
   const own = useMemo(
-    () => todayAdvice({ date, ratings, planDay: planFor(weekplans ?? [], date), goal, frame: { mode: fr.frame.mode }, hour: new Date(nowMs).getHours() }),
-    [date, ratings, weekplans, goal, fr.frame.mode, nowMs],
+    () => todayAdvice({ date, ratings, planDay, goal, frame: { mode: fr.frame.mode }, hour: new Date(nowMs).getHours() }),
+    [date, ratings, planDay, goal, fr.frame.mode, nowMs],
   );
   const advice = own.done ? own : published ?? own;
   return { advice, ratings, ...fr };
