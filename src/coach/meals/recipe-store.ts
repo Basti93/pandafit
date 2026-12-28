@@ -36,6 +36,8 @@ export type ScanResult = { files: number; imported: number; rejected: number; fa
 
 type Row = { json: string };
 type Ask = Structure & TagAsk;
+type ScanOptions = { noOpenRide: () => boolean; ask?: Ask; fetchPicture?: (url: string) => Promise<Picture | null> };
+const NOTHING: Readonly<ScanResult> = { files: 0, imported: 0, rejected: 0, failed: 0, duplicates: 0, pending: 0, tagged: 0, pictures: 0 };
 
 const fingerprint = (title: string, ingredients: { name: string }[]): string =>
   crypto.createHash('sha1').update(`${norm(title)}|${[...new Set(ingredients.map((i) => norm(i.name)))].sort().join(',')}`).digest('hex').slice(0, 20);
@@ -47,6 +49,10 @@ const idOf = (scope: string, url: string): string => `${scope[0]}-${crypto.creat
 const dayKey = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 /** The key a stored classification was made under: the prompt version and the vocabulary. A different key means: classify again. */
 const currentTagKey = (): string => `${tagPromptVersion()}.${crypto.createHash('sha1').update(JSON.stringify(FACETS.map((f) => vocabulary()[f].map((e) => e.id)))).digest('hex').slice(0, 8)}`;
+
+/** The gate refused the call (a limit, the daily budget): nothing was asked. */
+const isBlocked = (e: unknown): boolean => !!(e as { info?: { blocked?: boolean } } | null)?.info?.blocked;
+const notAsked = (): Error => Object.assign(new Error('ai budget'), { info: { blocked: true } });
 
 export type StoreOptions = { /** For tests: pretend the code derives with another version. */ deriveVersion?: number };
 
@@ -68,7 +74,7 @@ export class RecipeStore {
         title TEXT NOT NULL, rating REAL, rating_n INTEGER, imported_ms INTEGER NOT NULL, minutes INTEGER, protein INTEGER, vegan INTEGER,
         quality REAL, flagged INTEGER NOT NULL DEFAULT 0, derive_version INTEGER NOT NULL DEFAULT 0,
         tag_key TEXT, tag_hash TEXT, tag_tries INTEGER NOT NULL DEFAULT 0, tag_next_ms INTEGER NOT NULL DEFAULT 0, ai_json TEXT,
-        json TEXT NOT NULL, raw TEXT,
+        json TEXT NOT NULL, raw TEXT, misses INTEGER NOT NULL DEFAULT 0, miss_key TEXT,
         UNIQUE (scope, url), UNIQUE (scope, fp)
       );
       CREATE INDEX IF NOT EXISTS recipes_state ON recipes (state, source);
@@ -84,6 +90,10 @@ export class RecipeStore {
       CREATE TABLE IF NOT EXISTS unhealthyRejected (url TEXT PRIMARY KEY, prompt_version INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS images (recipe_id TEXT PRIMARY KEY, ext TEXT, tries INTEGER NOT NULL DEFAULT 0, next_ms INTEGER NOT NULL DEFAULT 0);
     `);
+    // Databases from before the count of unusable answers.
+    const columns = (db.prepare('PRAGMA table_info(recipes)').all() as { name: string }[]).map((c) => c.name);
+    if (!columns.includes('misses')) db.exec('ALTER TABLE recipes ADD COLUMN misses INTEGER NOT NULL DEFAULT 0');
+    if (!columns.includes('miss_key')) db.exec('ALTER TABLE recipes ADD COLUMN miss_key TEXT');
     this.db = db;
     return db;
   }
@@ -312,8 +322,13 @@ export class RecipeStore {
 
   // ---- Tagging ----
 
+  /** The condition for asking about a recipe: not given up under the current prompt version. Its two parameters are `askArgs`. */
+  private static readonly ASKABLE = '(misses < ? OR miss_key IS NOT ?)';
+  private askArgs(): [number, string] { return [tagAi().maxMisses!, currentTagKey()]; }
+
+  /** Recipes to ask about, the least tried first, so new ones never wait behind the hard ones. */
   private rowsToTag(where: string, args: (string | number)[], limit: number): { id: string; json: StoredRecipe; ai: AiTags | null; hash: string | null; key: string | null; tries: number }[] {
-    const rows = this.open().prepare(`SELECT id, json, ai_json, tag_hash, tag_key, tag_tries FROM recipes WHERE ${where} ORDER BY imported_ms, id LIMIT ?`).all(...args, limit) as { id: string; json: string; ai_json: string | null; tag_hash: string | null; tag_key: string | null; tag_tries: number }[];
+    const rows = this.open().prepare(`SELECT id, json, ai_json, tag_hash, tag_key, tag_tries FROM recipes WHERE ${where} AND ${RecipeStore.ASKABLE} ORDER BY tag_tries, imported_ms, id LIMIT ?`).all(...args, ...this.askArgs(), limit) as { id: string; json: string; ai_json: string | null; tag_hash: string | null; tag_key: string | null; tag_tries: number }[];
     return rows.flatMap((r) => {
       const json = this.parse(r);
       let ai: AiTags | null;
@@ -344,7 +359,7 @@ export class RecipeStore {
     for (const t of allTags(tags)) o.prepare('INSERT OR IGNORE INTO recipe_tags (recipe_id, facet, tag) VALUES (?, ?, ?)').run(r.id, t.facet, t.tag);
     for (const c of next.canon) o.prepare('INSERT OR IGNORE INTO recipe_ingredients (recipe_id, canon) VALUES (?, ?)').run(r.id, c);
     o.prepare('INSERT INTO recipes_fts (rowid, title, ingredients, tags) VALUES (?, ?, ?, ?)').run(rid, norm(r.title), next.canon.join(' '), norm(tagLabels(tags).join(' ')));
-    o.prepare("UPDATE recipes SET state = 'ok', json = ?, ai_json = ?, tag_hash = ?, tag_key = ?, tag_tries = 0, tag_next_ms = 0 WHERE id = ?").run(JSON.stringify(next), JSON.stringify(ai), hash, currentTagKey(), r.id);
+    o.prepare("UPDATE recipes SET state = 'ok', json = ?, ai_json = ?, tag_hash = ?, tag_key = ?, tag_tries = 0, tag_next_ms = 0, misses = 0, miss_key = NULL WHERE id = ?").run(JSON.stringify(next), JSON.stringify(ai), hash, currentTagKey(), r.id);
   }
 
   /** The AI says: not vegetarian. The recipe is removed and counted as rejected, its url remembered for this prompt version. */
@@ -371,15 +386,18 @@ export class RecipeStore {
    */
   private settle(r: StoredRecipe, ai: AiTags, hash: string, tries: number): boolean {
     if (r.source === 'collection' && unhealthyReason({ slots: slotsFrom(ai.mahlzeit), ausgewogen: ai.ausgewogen, nutrition: r.nutrition })) { this.rejectUnhealthy(r.id); return false; }
-    if (!completeTags(ai)) { this.later(r.id, tries); return false; }
+    if (!completeTags(ai)) { this.later(r.id, tries, true); return false; }
     this.finalize(r, ai, hash);
     return true;
   }
 
-  private later(id: string, tries: number): void {
+  /** Asks again after a growing wait. `miss`: the AI answered, but not usably; after `maxMisses` of those the recipe is given up. A failed call is none. */
+  private later(id: string, tries: number, miss: boolean): void {
     const A = tagAi();
     const wait = Math.min(A.backoffMaxMinutes!, A.backoffMinutes! * 2 ** Math.min(tries, 10)) * 60_000;
     this.open().prepare('UPDATE recipes SET tag_tries = tag_tries + 1, tag_next_ms = ? WHERE id = ?').run(this.nowMs() + wait, id);
+    const key = currentTagKey();
+    if (miss) this.open().prepare('UPDATE recipes SET misses = CASE WHEN miss_key = ? THEN misses + 1 ELSE 1 END, miss_key = ? WHERE id = ?').run(key, key, id);
   }
 
   /** Classifies these recipes in batches. A cached classification (same input, same prompt version) costs no call. Returns how many are tagged now. */
@@ -400,15 +418,15 @@ export class RecipeStore {
       calls.left--;
       const batch = todo.slice(i, i + size);
       // The AI is unavailable (a limit, the daily budget): nothing is penalised and nothing is asked again in this scan.
-      let blocked = false;
-      const got = await classify(batch.map((b) => b.input), async (x) => { try { return await ask(x); } catch (e) { blocked = !!(e as { info?: { blocked?: boolean } }).info?.blocked; throw e; } });
+      let blocked = false, failed = false;
+      const got = await classify(batch.map((b) => b.input), async (x) => { try { return await ask(x); } catch (e) { failed = true; blocked = isBlocked(e); throw e; } });
       if (blocked) { calls.stop = true; break; }
       // A failed call counts and backs off (later() below); the scan does not try the next batch against the same trouble.
       if (got.size === 0) calls.stop = true;
       for (const b of batch) {
         const ai = got.get(b.row.id);
         if (ai?.vegetarisch === false) this.rejectVeg(b.row.id);
-        else if (ai) { if (this.settle(b.row.json, ai, b.hash, b.row.tries)) done++; } else this.later(b.row.id, b.row.tries);
+        else if (ai) { if (this.settle(b.row.json, ai, b.hash, b.row.tries)) done++; } else this.later(b.row.id, b.row.tries, !failed);
       }
     }
     return done;
@@ -472,13 +490,19 @@ export class RecipeStore {
   /** Pending recipes (unclear ingredient lines) get another go with the AI, at most `max`. */
   async retryPending(ask: Structure | undefined, max: number): Promise<number> {
     if (!ask || max <= 0) return 0;
-    const rows = this.open().prepare("SELECT id, scope, url, source, owner, raw, tag_tries FROM recipes WHERE state = 'pending' AND tag_next_ms <= ? ORDER BY imported_ms LIMIT ?").all(this.nowMs(), max) as { id: string; scope: string; url: string; source: 'collection' | 'link'; owner: string | null; raw: string; tag_tries: number }[];
+    const rows = this.open().prepare(`SELECT id, scope, url, source, owner, raw, tag_tries FROM recipes WHERE state = 'pending' AND tag_next_ms <= ? AND ${RecipeStore.ASKABLE} ORDER BY tag_tries, imported_ms LIMIT ?`).all(this.nowMs(), ...this.askArgs(), max) as { id: string; scope: string; url: string; source: 'collection' | 'link'; owner: string | null; raw: string; tag_tries: number }[];
     let done = 0;
     for (const row of rows) {
       let raw: { recipe?: unknown; fetchedAtMs?: number };
       try { raw = JSON.parse(row.raw) as typeof raw; } catch { this.deleteRow(row.id); continue; }
-      const r = await importRecipe(raw.recipe, { ask });
-      if (r.status === 'pending') { this.later(row.id, row.tag_tries); continue; }
+      let failure: unknown = null;
+      const r = await importRecipe(raw.recipe, { ask: async (x) => { try { return await ask(x); } catch (e) { failure = e ?? new Error('failed'); throw e; } } });
+      if (r.status === 'pending') {
+        // The AI is unavailable: the recipe is not penalised, and the others are not asked now either.
+        if (isBlocked(failure)) break;
+        this.later(row.id, row.tag_tries, failure === null);
+        continue;
+      }
       this.deleteRow(row.id);
       done++;
       if (r.status === 'rejected') { this.bump('rejected'); continue; }
@@ -499,9 +523,17 @@ export class RecipeStore {
    * file next to it; one with no usable line, or one that cannot be read, moves to `inbox/failed/` with the reason. Then the upkeep:
    * derive again after a version change, tag what waits for the AI, structure what waited for it. Never with a ride open.
    * Only `*.jsonl` files count: the fetcher writes under another name and renames it when complete.
+   * One scan at a time: the AI can take longer than the scan interval, and a second scan would ask about the same recipes again.
    */
-  async scanInbox(o: { noOpenRide: () => boolean; ask?: Ask; fetchPicture?: (url: string) => Promise<Picture | null> }): Promise<ScanResult> {
-    const total: ScanResult = { files: 0, imported: 0, rejected: 0, failed: 0, duplicates: 0, pending: 0, tagged: 0, pictures: 0 };
+  async scanInbox(o: ScanOptions): Promise<ScanResult> {
+    if (this.scanning) return { ...NOTHING };
+    this.scanning = true;
+    try { return await this.scan(o); } finally { this.scanning = false; }
+  }
+  private scanning = false;
+
+  private async scan(o: ScanOptions): Promise<ScanResult> {
+    const total: ScanResult = { ...NOTHING };
     if (!o.noOpenRide()) return total;
     const inbox = this.inboxDir();
     let names: string[] = [];
@@ -513,7 +545,7 @@ export class RecipeStore {
     const getPicture = o.fetchPicture ?? fetchPicture;
     // Everything the scan asks is background work (it counts against the daily budget); one failed call ends the AI work of this scan.
     const askLimited: Ask | undefined = o.ask ? async (i) => {
-      if (calls.left <= 0 || calls.stop) throw new Error('ai budget');
+      if (calls.left <= 0 || calls.stop) throw notAsked();
       calls.left--;
       try { return await o.ask!({ ...i, background: true } as Parameters<Ask>[0]); } catch (e) { calls.stop = true; throw e; }
     } : undefined;

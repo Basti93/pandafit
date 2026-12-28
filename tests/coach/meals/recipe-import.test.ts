@@ -183,6 +183,18 @@ describe('unclear lines and the AI', () => {
     expect((await importRecipe(unclear, { ask: async () => { throw new Error('down'); } })).status).toBe('pending');
     expect((await importRecipe(unclear, { ask: async () => ({ zutaten: [{ name: '', menge: 1, einheit: 'g', abteilung: 'Vorrat', roh: false }, { name: 'a', menge: 1, einheit: 'g', abteilung: 'Vorrat', roh: false }, { name: 'a', menge: 1, einheit: 'g', abteilung: 'Vorrat', roh: false }, { name: 'a', menge: 1, einheit: 'g', abteilung: 'Vorrat', roh: false }] }) })).status).toBe('pending');
   });
+  it('takes a line without an amount as a pinch, and one line that names two foods as two', async () => {
+    const some = base({ recipeIngredient: ['200 g Nudeln', 'n. B. Käse', 'etwas Honig', 'Salz und Pfeffer (frisch gemahlen)'] });
+    const line = (zeile: number, name: string, menge: number, einheit = 'g') => ({ zeile, name, menge, einheit, abteilung: 'Vorrat', roh: false });
+    const answer = [line(1, 'Nudeln', 200), line(2, 'Käse', 0), line(3, 'Honig', 0, 'TL'), line(4, 'Salz', 1, 'Prise'), line(4, 'Pfeffer', 1, 'Prise')];
+    const r = await importRecipe(some, { ask: async () => ({ zutaten: answer }) });
+    expect(r.status).toBe('ok');
+    if (r.status !== 'ok') return;
+    expect(r.recipe.ingredients.map((i) => [i.name, i.unit])).toEqual([['Nudeln', 'g'], ['Käse', 'Prise'], ['Honig', 'Prise'], ['Salz', 'Prise'], ['Pfeffer', 'Prise']]);
+    // A stated amount must not get lost, and neither must a line.
+    expect((await importRecipe(some, { ask: async () => ({ zutaten: [line(1, 'Nudeln', 0), ...answer.slice(1)] }) })).status).toBe('pending');
+    expect((await importRecipe(some, { ask: async () => ({ zutaten: answer.filter((z) => z.zeile !== 3) }) })).status).toBe('pending');
+  });
   it('does not ask the AI when few lines are unclear', async () => {
     const ask = vi.fn();
     const r = await importRecipe(base({ recipeIngredient: [...(base().recipeIngredient as string[]), 'irgendwas dazu'] }), { ask });

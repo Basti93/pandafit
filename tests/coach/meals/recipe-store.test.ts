@@ -19,6 +19,8 @@ const recipe = (n: number, over: Record<string, unknown> = {}) => ({
 const jsonl = (items: unknown[]) => items.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('\n') + '\n';
 const put = (store: string, name: string, text: string) => { fs.mkdirSync(path.join(store, 'inbox'), { recursive: true }); fs.writeFileSync(path.join(store, 'inbox', name), text); };
 const open = () => true;
+const DAY = 24 * 3_600_000;
+const UNCLEAR = ['Eine Schüssel voll Linsen', 'ein paar Kräuter', 'nach Lust Gemüse', '200 g Nudeln'];
 const addTagged = async (s: RecipeStore, n: number, over: Record<string, unknown> = {}, source: 'collection' | 'link' = 'collection', owner?: string) => {
   const out = await s.add({ source, ...(owner ? { owner } : {}), url: `https://rezepte.example/r${n}`, recipe: recipe(n, over) });
   if (out.status === 'saved') await s.tagIds([out.recipe.id], taggingAi());
@@ -554,6 +556,79 @@ describe('a failing AI', () => {
     const ai = taggingAi();
     expect(await s.tagWaiting(ai, 3)).toBe(25);
     s.close();
+  });
+
+  it('does not penalise waiting recipes when the budget ended earlier in the same scan', async () => {
+    const dir = tmp();
+    const s = new RecipeStore(dir, () => 1_000_000);
+    await s.add({ source: 'collection', url: 'https://rezepte.example/a', recipe: recipe(1) });
+    // The unclear recipe of the inbox meets the blocked gate first; the tagging after it must not count that as a try.
+    put(dir, 'u.jsonl', jsonl([recipe(2, { recipeIngredient: UNCLEAR })]));
+    const blocked = async () => { throw Object.assign(new Error('budget'), { info: { blocked: true } }); };
+    await s.scanInbox({ noOpenRide: open, ask: blocked as never });
+    await s.scanInbox({ noOpenRide: open, ask: blocked as never });
+    expect(s.database().prepare('SELECT max(tag_tries) AS n FROM recipes').get()).toEqual({ n: 0 });
+    s.close();
+  });
+
+  it('runs one scan at a time: the same recipe is never asked twice in parallel', async () => {
+    const dir = tmp();
+    const s = new RecipeStore(dir);
+    await s.add({ source: 'collection', url: 'https://rezepte.example/a', recipe: recipe(1) });
+    let free = (): void => {};
+    const gate = new Promise<void>((r) => { free = r; });
+    const ai = taggingAi();
+    const ask = vi.fn(async (i: { prompt: string; systemPrompt: string; schema: object }) => { await gate; return ai(i); });
+    const scans = [1, 2, 3].map(() => s.scanInbox({ noOpenRide: open, ask: ask as never }));
+    free();
+    await Promise.all(scans);
+    expect(ask).toHaveBeenCalledTimes(1);
+    // A finished scan makes room for the next.
+    await s.add({ source: 'collection', url: 'https://rezepte.example/b', recipe: recipe(2) });
+    await s.scanInbox({ noOpenRide: open, ask: ask as never });
+    expect(ask).toHaveBeenCalledTimes(2);
+    s.close();
+  });
+
+  it('gives up after a few unusable answers until the prompt version changes, but never because the AI was down', async () => {
+    let t = 1_000_000;
+    const s = new RecipeStore(tmp(), () => t);
+    await s.add({ source: 'collection', url: 'https://rezepte.example/a', recipe: recipe(1) });
+    await s.add({ source: 'collection', url: 'https://rezepte.example/u', recipe: recipe(2, { recipeIngredient: UNCLEAR }) });
+    const down = vi.fn(async () => { throw new Error('HTTP 502'); });
+    for (let n = 0; n < 12; n++) { await s.tagWaiting(down, 1); await s.retryPending(down, 1); t += DAY; }
+    expect(down).toHaveBeenCalledTimes(24);
+    const useless = vi.fn(async () => ({ rezepte: [], zutaten: [] }));
+    for (let n = 0; n < 12; n++) { await s.tagWaiting(useless, 1); await s.retryPending(useless, 1); t += DAY; }
+    expect(useless).toHaveBeenCalledTimes(2 * policyRule('meals.tag-ai').values!.maxMisses!);
+    const values = policyRule('meals.tag-ai').values as Record<string, number>;
+    values.tagPromptVersion!++;
+    try { expect(await s.tagWaiting(taggingAi(), 1)).toBe(1); } finally { values.tagPromptVersion!--; }
+    s.close();
+  });
+
+  it('asks for new recipes before those tried often', async () => {
+    let t = 1_000_000;
+    const s = new RecipeStore(tmp(), () => t);
+    for (let n = 1; n <= 10; n++) await s.add({ source: 'collection', url: `https://rezepte.example/r${n}`, recipe: recipe(n) });
+    await s.tagWaiting(async () => { throw new Error('HTTP 502'); }, 1);
+    t += DAY;
+    await s.add({ source: 'collection', url: 'https://rezepte.example/new', recipe: recipe(11) });
+    let first = '';
+    await s.tagWaiting(async (i) => { first = itemsOf(i.prompt)[0]!.title; return { rezepte: [] }; }, 1);
+    expect(first).toBe('Erfundener Topf 11');
+    s.close();
+  });
+
+  it('opens a database from before the count of unusable answers', async () => {
+    const dir = tmp();
+    const s = new RecipeStore(dir);
+    await s.add({ source: 'collection', url: 'https://rezepte.example/a', recipe: recipe(1) });
+    s.database().exec('ALTER TABLE recipes DROP COLUMN misses; ALTER TABLE recipes DROP COLUMN miss_key');
+    s.close();
+    const again = new RecipeStore(dir);
+    expect(await again.tagWaiting(taggingAi(), 1)).toBe(1);
+    again.close();
   });
 
   it('scanInbox marks its AI calls as background work and stops asking after one failure', async () => {
