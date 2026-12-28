@@ -145,7 +145,8 @@ export function useMealData(port: WebPort, now: () => number, fetchFn: typeof fe
 /** The meals of today on Heute, calm: a row card per slot, a quiet line for what is cooked today for later. A tap opens the meal page in Essen. Reads only; writes go through useMealData. */
 export function DayMeals({ port, now, onOpen }: { port: WebPort; now: () => number; onOpen: (at: MealAt) => void }) {
   const records = usePortRecords(port, 'mealplan').records;
-  const found = useMemo(() => mealDayOf(records, now()), [records, now]);
+  // Read anew on every draw: the app may stay open over midnight.
+  const found = mealDayOf(records, now());
   const heading = 'Essen heute';
   const week = found?.week;
   const today = found?.day ?? 0;
