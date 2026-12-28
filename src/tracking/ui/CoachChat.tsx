@@ -17,7 +17,7 @@ import { MuscleRadar } from './MuscleRadar';
 import { IntensityBalance } from './IntensityBalance';
 import { useOpenProposals, useProposalActions, type WeekEntry } from './proposals';
 import { ChatBubble, ChatNote } from './ChatBubble';
-import { driftAnswer, storedWeek, weekAnswer } from './chat-open';
+import { driftAnswer, storedWeek, weekProposalState } from './chat-open';
 import { useCatalog, usePortRecords } from './hooks';
 import { BoBubble, Bubble, Icon, RowCard, Sheet } from './kit';
 import { BO, BO_LINES } from './bo';
@@ -36,9 +36,10 @@ const STALE_MS = 2 * 86_400_000;
 const when = (p: WeekProposal) => `ab ${dayMonthOfKey(p.weekStart)}`;
 
 /** A week plan in the history: one line, with Rückgängig while it can be undone. The open one stands in its bubble as a ProposalCard. */
-function ProposalLine({ m, answer, undoWhy, past, loading, onUndo }: { m: WeekEntry; answer: 'taken' | 'declined' | 'undone' | null; undoWhy: string | null; past: boolean; loading: boolean; onUndo: () => void }) {
+function ProposalLine({ m, answer, undoWhy, past, loading, onUndo }: { m: WeekEntry; answer: ReturnType<typeof weekProposalState>; undoWhy: string | null; past: boolean; loading: boolean; onUndo: () => void }) {
   const p = m.proposal;
-  if (answer === null) return past ? <p className="muted">Diese Woche ist vorbei.</p> : null;
+  if (answer === 'replaced') return <p className="muted">Dafür gibt es inzwischen einen neueren Plan.</p>;
+  if (answer === 'open') return past ? <p className="muted">Diese Woche ist vorbei.</p> : null;
   if (answer === 'undone') return <p className="muted">Du hast den Wochenplan {when(p)} rückgängig gemacht.</p>;
   if (answer === 'declined') return <p className="muted">Du hast den Wochenplan {when(p)} abgelehnt.</p>;
   return (
@@ -155,14 +156,14 @@ export function CoachChat({ port, now, newId, onClose, ask }: { port: TrackingPo
                   {m.nextChange && <NextChangeCard history port={port} changeId={m.nextChange} records={changeRecs} now={now} />}
                   {m.rule && <RuleCard history port={port} ruleId={m.rule} records={ruleRecs} catalog={catalog} now={now} />}
                   {m.block && <BlockCard history port={port} blockId={m.block} msgId={m.id} now={now} />}
-                  {m.endBlock && <BlockCard history endOffer port={port} blockId={m.endBlock} msgId={m.id} now={now} />}
                   {m.drift && driftAnswer(thread, m, blockRecs ?? []) !== null && <DriftCard port={port} now={now} newId={newId} m={m} />}
                   {m.askPush && proposalAnswer(thread, m.id) !== null && <PushCard port={port} now={now} newId={newId} m={m} />}
                   {m.askExperience && proposalAnswer(thread, m.id) !== null && <ExperienceCard port={port} now={now} newId={newId} m={m} />}
                   {m.trainings && proposalAnswer(thread, m.id) !== null && <EntryCard port={port} now={now} newId={newId} m={m} />}
-                  {m.proposal && <ProposalLine m={m as WeekEntry} answer={weekAnswer(proposalAnswer(thread, m.id), thread.some((x) => x.undoes === m.id), storedWeek(plans ?? [], m.proposal.weekStart), m.id)} undoWhy={weekUndoRefusal(storedWeek(plans ?? [], m.proposal.weekStart), m.proposal, m.id)} onUndo={() => void undo(m as WeekEntry)} past={m.proposal.weekStart < monday} loading={plans === null} />}
+                  {m.proposal && <ProposalLine m={m as WeekEntry} answer={weekProposalState(thread, m, plans ?? [])} undoWhy={weekUndoRefusal(storedWeek(plans ?? [], m.proposal.weekStart), m.proposal, m.id)} onUndo={() => void undo(m as WeekEntry)} past={m.proposal.weekStart < monday} loading={plans === null} />}
                 </>
               )}
+              {m.endBlock && <BlockCard history endOffer port={port} blockId={m.endBlock} msgId={m.id} now={now} />}
             </ChatBubble>
           </Fragment>
         ))}

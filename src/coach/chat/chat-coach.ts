@@ -22,7 +22,7 @@ import { readTasks, type GivenTask, tasksJsonSchema } from '../coach-tasks';
 import type { StrengthFacts } from '../gym/review-facts';
 import { ruleNumber, ruleRange } from '../../shared/training-policy';
 import { blockTakeWrites } from '../../shared/block-take';
-import { activeBlock, blockDates, blockId, blockRecord, blockWeek, readBlock, type BlockBody } from '../../shared/block';
+import { activeBlock, takenBlock, blockDates, blockId, blockRecord, blockWeek, readBlock, type BlockBody } from '../../shared/block';
 import { resolveCatalogEntry } from '../../shared/excluded';
 import { executionKey } from '../../shared/execution';
 import type { ReviewOpened, ReviewReason } from './month-review';
@@ -30,6 +30,9 @@ import { CHART_PERIODS, chartPeriodRange, isChartPeriod, type MuscleChart } from
 import type { IntensityChart } from '../../shared/intensity-chart';
 import { cardFields, type ChartCard } from '../../shared/chart-card';
 import { DRIFT_QUESTION } from './block-watch';
+import { storedWeek, weekProposalState } from '../../tracking/ui/chat-open';
+import { sameTraining, weekTakeWrite } from '../../tracking/week-take';
+import { openTasks } from '../../shared/tasks';
 import { ENTRY_LABEL, ENTRY_SPORTS, MAX_CLAIMS, readClaim, type TrainingClaim } from '../../shared/activity-entry';
 import { enteredOf, isRecorded } from '../entered';
 import type { TrainingSession } from '../all-training';
@@ -39,7 +42,7 @@ const EXCLUDABLE = FAMILY_IDS.filter((f) => f !== 'other');
 type Draft = { ops: NextOp[]; reason: string; refused?: string[] };
 /** A rule or goal change the coach proposes: valid, and `note` when it had to be weakened to a wish. */
 type RuleOut = { draft: RuleDraft; note?: string };
-type Answer = ChatMessage & { draft?: Draft; ruleDraft?: RuleDraft; acceptsRule?: boolean };
+type Answer = ChatMessage & { draft?: Draft; ruleDraft?: RuleDraft; acceptsRule?: boolean; acceptsProposal?: boolean };
 type Ask = (input: { prompt: string; systemPrompt: string; schema: object }) => Promise<unknown>;
 type Deps = {
   store: Pick<RecordStore, 'all' | 'put'>;
@@ -74,6 +77,9 @@ type Deps = {
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
+/** How a week proposal stands, in the words the prompt gives the model. */
+const STAND: Record<ReturnType<typeof weekProposalState>, string> = { open: 'offen', taken: 'übernommen', declined: 'abgelehnt', undone: 'zurückgenommen', replaced: 'ersetzt' };
+
 /** A rider message older than this gets no late answer. */
 const STALE_MS = 2 * 86_400_000;
 const DAYS_SHOWN = 28;
@@ -85,13 +91,15 @@ export const CHAT_SYSTEM_PROMPT = `${BO_PERSONA} in Pandafit für Rad, Kraft, La
 Geplant und gemacht sind zweierlei: wocheJetzt, wocheNaechste, naechstesKrafttraining und alles in einheiten mit geplant oder erledigt false sind nur der Plan, auch an vergangenen Tagen. Gemacht ist nur, was in letzteTage, in einheiten.radFahrten oder in einheiten.laufen mit erledigt true steht. Blickst du zurück oder sagst, was die Person trainiert hat, nenne ausschließlich Gemachtes.
 Du planst mit der Person ihre Woche: welche Sportart an welchem Tag und wie hart. Ruhetage gehören zum Plan, nicht jeder Tag ist Training.
 Die einzelnen Einheiten (Übungen, Sätze, Watt, Laufminuten) plant jeweils eine eigene Planung für Rad (bike), Kraft (gym) und Laufen (run); was sie als Nächstes geplant haben, steht in einheiten (beim Rad auch FTP und Phase, und radFahrten sind die letzten Fahrten). Fragen dazu beantwortest du selbst, fachlich und sportwissenschaftlich begründet. Verweise die Person nie an eine andere Stelle oder ins Training..
-Will die Person an einer Einheit etwas ändern (etwa "nur eine Trizepsübung", "mehr Beine", "Samstag kürzer"), gib der zuständigen Planung in tasks einen Auftrag: coach, text als klare Anweisung in ihren Worten, lasting true, wenn es ein Wunsch für länger ist, sonst false, forDate (JJJJ-MM-TT), wenn die Person einen Tag nennt ("am Montag"), sonst null ("das nächste Training"). Die Planung plant dann sofort neu. Sag in text kurz, was du weitergegeben hast. Ohne Änderungswunsch ist tasks leer.
+Will die Person an einer Einheit etwas ändern (etwa "nur eine Trizepsübung", "mehr Beine", "Samstag kürzer"), gib der zuständigen Planung in tasks einen Auftrag: coach, text als klare Anweisung in ihren Worten, lasting true, wenn es ein Wunsch für länger ist, sonst false, forDate (JJJJ-MM-TT), wenn die Person einen Tag nennt ("am Montag"), sonst null ("das nächste Training"). Die Planung plant dann sofort neu. Sag in text kurz, was du weitergegeben hast. Was in offeneAuftraege schon steht, gibst du nicht noch einmal weiter. Ohne Änderungswunsch ist tasks leer.
 Will die Person etwas fürs nächste Training ändern (etwa "nächstes Mal ohne Kniebeugen"), setze nextChange: ops mit exerciseId aus einheiten, und reason als kurze Wendung aus Sicht der Person, die nur sagt, was sich ändert (höchstens acht Wörter, ohne Begründung), weil sie nach „Berücksichtigt:“ angezeigt wird. Für Tausch fürs nächste Training: nenne toId aus katalog oder toTitle; kennst du die id nicht, nenne toTitle. Ohne so einen Wunsch ist nextChange null. Es gilt erst, wenn die Person es übernimmt.
 Sagt die Person "künftig", "immer" oder "nie" ("künftig keine Kniebeugen", "ich will lieber kurze Pausen"), ist das keine einmalige Änderung, sondern eine Regel: setze ruleDraft mit kind exclude (bestimmte Übungen fallen dauerhaft weg; exerciseIds aus katalog, alle Varianten dieser Übung. Will die Person eine Bewegung ganz meiden ("keine Kniebeugen"), nenne families (${EXCLUDABLE.join(', ')}); sonst exerciseIds), wish (ein allgemeiner Wunsch) oder goal (das Trainingsziel ändert sich: goal mit strength muscle, strength oder fitness, focus bis zu drei Muskelgruppen, sports mit gym, bike, run als focus, equal oder keep, nur was sich ändert; weeks von 1 bis 12 nur, wenn Schwerpunkt oder Sportarten bloß für einige Wochen gelten sollen; push gentle, normal oder hard, wenn die Person sagt, wie sehr du sie fordern sollst; das gilt dauerhaft, also ohne weeks), text als kurzer Satz mit höchstens ${RULE_TEXT_MAX} Zeichen in der Sicht der Person, sport gym, bike, run oder all. Sonst ist ruleDraft null. Bei einer Regel bleiben nextChange null und tasks ohne lasting-Auftrag dafür. Es gilt erst, wenn die Person es übernimmt. Schreib nie, dass eine Regel schon gilt oder eingetragen ist; das bestätigt die App unter deiner Antwort. Bestätigt die Person einen offenen Regelentwurf oder einen offenen festen Abschnitt ausdrücklich („trag ein“, „ja, übernehmen“, „machen wir“), setze acceptsRule true und ruleDraft null; sonst ist acceptsRule false. Will die Person den laufenden festen Abschnitt (abschnitt) ausdrücklich beenden, setze endsBlock true; er endet erst, wenn sie auf der Karte „Abschnitt beenden“ tippt. Sonst ist endsBlock false.
+Sagt die Person, sie habe das Falsche bestätigt oder sich vertippt, schau im verlauf, was sie zuletzt übernommen hat, und sag in einem Satz, was gerade gilt. War es der feste Abschnitt, sag das ausdrücklich, setze endsBlock true, damit sie ihn auf der Karte beenden kann, und schlag die Woche, die sie wollte, in proposal vor, wenn sie nicht schon gilt. Ist nicht klar, was sie meint, frag kurz nach.
 Fragt die Person, wie ausgewogen oder wie verteilt ihr Krafttraining auf die Muskelgruppen ist, oder passt ein Blick darauf gut zum Gespräch, setze chart mit kind muskeln und period month (dieser Monat), weeks4 (letzte 4 Wochen) oder months3 (letzte 3 Monate); sonst ist chart null. Die App zeichnet das Spinnennetz aus den gespeicherten Trainings und schreibt einen Satz dazu, der nur zeigt, wo die Person steht und was Studien sagen. Fragt die Person, wie sich Kraft, Ausdauer und harte Einheiten pro Woche zueinander verhalten, ob sie genug oder zu viel trainiert, oder ob das Training zu ihrem Ziel passt, setze stattdessen chart mit kind intensitaet und demselben period. Die App zeichnet dann drei Zeilen (Kraft, Ausdauer, Intensiv) mit dem Wochenschnitt gegen den Zielbereich und schreibt einen Satz dazu. Nenne in text keine Zahlen daraus, sag nur kurz, worauf die Person schauen kann. ${EVALUATION_GUIDE} ${EVALUATION_GUIDE}
 Die Person kann Mengen nennen ("2× Kraft, 3× Rad"), feste Tage ("Freitag Studio") oder dich vorschlagen lassen; oft eine Mischung. Feste Wünsche der Person markierst du mit fixed true.
 Stelle höchstens eine Frage auf einmal und nur, wenn die Antwort den Plan ändert. Wenn du genug weißt, mach einen Vorschlag.
 Ein Vorschlag (proposal) ist immer eine ganze Woche von Montag bis Sonntag (sieben Tage, date im Format JJJJ-MM-TT, aus wocheJetzt oder wocheNaechste) mit sport bike, gym, run, mobility oder rest und hardness easy, moderate oder hard. Bei Krafttagen sagt legs, ob Beine trainiert werden; long markiert die lange Rad- oder Laufeinheit. note ist optional und kurz. Zwei Einheiten an einem Tag (also mit sport und hardness, optional minutes) setzt du nur, wenn die Person eine Kombination ausdrücklich will, und höchstens eine davon ist hart; sonst ist ein Tag eine Einheit. Ein Wunsch wie „15–20 Min. Ausdauer im Gym“ ist also mit minutes (der kleinere Wert, ganze Minuten von 5 bis 90), keine Notiz. Ohne Vorschlag ist proposal null. Du änderst nie etwas still: Ein Vorschlag gilt erst, wenn die Person ihn übernimmt.
+Bestätigt die Person deinen offenen Wochenvorschlag (stand offen im verlauf, direkt vor ihrer Nachricht) im Chat („ja“, „passt so“, „machen wir“), setze acceptsProposal true und proposal null und sag kurz, dass die Woche jetzt gilt. Wiederhole den Vorschlag nicht. Will sie dabei noch etwas ändern, ist acceptsProposal false und du machst einen neuen Vorschlag. Ein neuer Vorschlag ersetzt den alten für dieselbe Woche. Sonst ist acceptsProposal false.
 Regeln, die der Code prüft: höchstens zwei harte Tage pro Woche; kein harter Rad- oder Lauftag am Tag nach einem harten Beintag; die lange Einheit nicht am Tag nach einem Beintag; höchstens zwei Einheiten pro Tag, die zweite nur auf Wunsch.
 Will die Person ausdrücklich mehr als die Regeln erlauben, sag einmal klar und ohne Drama, was du davon hältst, und setze riderAskedForMore auf true; sonst ist es false. Bei offenen Beschwerden (beschwerden) bleibst du vorsichtig, das gilt immer.
 Plane nur Sportarten, die die Person macht oder ausdrücklich will (siehe letzteTage). Hevy und Garmin sind optional; erwähne sie nicht.
@@ -213,12 +221,13 @@ const workoutSchema = {
 };
 
 export const answerSchema = {
-  type: 'object', additionalProperties: false, required: ['text', 'proposal', 'riderAskedForMore', 'newComplaint', 'complaintsOver', 'complaintsHealing', 'tasks', 'nextChange', 'ruleDraft', 'acceptsRule', 'endsBlock', 'chart', 'trainings'],
+  type: 'object', additionalProperties: false, required: ['text', 'proposal', 'riderAskedForMore', 'newComplaint', 'complaintsOver', 'complaintsHealing', 'tasks', 'nextChange', 'ruleDraft', 'acceptsRule', 'acceptsProposal', 'endsBlock', 'chart', 'trainings'],
   properties: {
     text: { type: 'string' },
     chart: chartSchema,
     trainings: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['sport', 'date', 'minutes'], properties: { sport: { enum: [...ENTRY_SPORTS] }, date: { type: 'string' }, minutes: { type: 'integer' } } } },
     acceptsRule: { type: 'boolean' },
+    acceptsProposal: { type: 'boolean' },
     endsBlock: { type: 'boolean' },
     nextChange: nextChangeSchema,
     ruleDraft: ruleDraftSchema,
@@ -274,8 +283,9 @@ export class ChatCoach {
         const limit = e instanceof ClaudeError && e.kind === 'limit';
         answer = { role: 'coach', text: limit ? 'Mein Claude-Kontingent ist gerade aufgebraucht. Schreib mir später nochmal.' : 'Ich komme gerade nicht durch. Schreib mir gleich nochmal.', atMs: this.deps.nowMs(), failed: true };
       }
-      const { draft, ruleDraft, acceptsRule, trainings, ...msg } = answer;
-      const accepted = acceptsRule && !answer.failed ? this.acceptOpenRule(id, thread, waiting, now, msg) : false;
+      const { draft, ruleDraft, acceptsRule, acceptsProposal, trainings, ...msg } = answer;
+      const week = answer.failed ? 'none' : this.settleWeek(id, waiting, now, msg, acceptsProposal === true, acceptsRule === true);
+      const accepted = acceptsRule && !answer.failed && week !== 'instead' ? this.acceptOpenRule(id, thread, waiting, now, msg) : false;
       const rule = accepted ? null : ruleDraft;
       const reply = { replyTo: waiting.id, ...(waiting.inWorkout ? { inWorkout: waiting.inWorkout } : {}) };
       // The rider answers a message once: trainings beside another card get a message of their own (just before), so entering them never takes or declines the other.
@@ -284,6 +294,37 @@ export class ChatCoach {
       this.put(id, { ...msg, ...(trainings && !apart ? { trainings } : {}), ...reply }, draft, rule);
       return true;
     } catch { return false; } finally { this.busy.delete(id); }
+  }
+
+  /**
+   * The week plan side of an answer. The rider's explicit yes to the week proposal of the coach message right before hers takes it,
+   * the same writes as the Übernehmen button. The chat is read again here: she may have tapped the button while Bo was thinking.
+   * A proposal that trains the same as the plan that already holds is left out. 'instead': the yes was meant for the week, not for a rule.
+   */
+  private settleWeek(id: string, waiting: ChatEntry, now: number, msg: ChatMessage, acceptsProposal: boolean, acceptsRule: boolean): 'none' | 'taken' | 'instead' {
+    const thread = chatThread(this.deps.store.all(id, 'chat'));
+    const plans = this.deps.store.all(id, 'weekplan');
+    if (msg.proposal && sameTraining(storedWeek(plans, msg.proposal.weekStart), msg.proposal)) {
+      delete msg.proposal;
+      delete msg.warnings;
+      msg.text += '\nDiese Woche gilt schon so, du musst nichts mehr übernehmen.';
+    }
+    if (waiting.inWorkout || (!acceptsProposal && !acceptsRule)) return 'none';
+    const prev = thread.slice(0, thread.findIndex((m) => m.id === waiting.id)).filter((m) => m.role === 'coach').at(-1);
+    const forWeek = !!prev?.proposal && !prev.rule && !prev.block;
+    if (!acceptsProposal && !forWeek) return 'none';
+    const done = acceptsRule && forWeek ? 'instead' : 'taken';
+    const state = prev?.proposal ? weekProposalState(thread, prev, plans) : null;
+    if (state === 'taken') return done;
+    const write = state === 'open' && prev!.proposal!.weekStart >= mondayOf(dateKey(now))
+      ? weekTakeWrite(storedWeek(plans, prev!.proposal!.weekStart), { proposal: prev!.proposal!, changeId: prev!.id, shownMs: prev!.atMs, now: this.deps.nowMs() }) : null;
+    if (!write) {
+      msg.text += '\nIch sehe gerade keinen offenen Wochenvorschlag, den ich übernehmen könnte. Dein Wochenplan bleibt, wie er ist.';
+      return done;
+    }
+    this.deps.store.put(id, write);
+    this.put(id, { role: 'rider', text: 'Übernommen.', atMs: waiting.atMs + 1, takes: prev!.id });
+    return done;
   }
 
   /** The yes to an open section: the same writes as the Übernehmen button. Sets `block` on the reply (the card then shows Rückgängig). */
@@ -345,6 +386,7 @@ export class ChatCoach {
         nextRaw: raw.nextChange,
         ruleRaw: raw.ruleDraft,
         accepts: raw.acceptsRule === true,
+        acceptsWeek: raw.acceptsProposal === true,
         ends: raw.endsBlock === true,
         chartRaw: raw.chart,
         trainingsRaw: raw.trainings,
@@ -370,9 +412,9 @@ export class ChatCoach {
       try { a = await ask(`${prompt}\nDein Vorschlag bricht diese Regeln: ${broken.join(' ')} Korrigiere ihn.`); } catch { /* the first answer decides */ }
       broken = a.proposal ? checkWeekPlan(a.proposal.days) : [];
     }
-    const msg: Answer = { role: 'coach', text: a.text || 'Okay.', atMs: this.deps.nowMs(), ...(fromRider && a.accepts ? { acceptsRule: true } : {}) };
+    const msg: Answer = { role: 'coach', text: a.text || 'Okay.', atMs: this.deps.nowMs(), ...(fromRider && a.accepts ? { acceptsRule: true } : {}), ...(fromRider && a.acceptsWeek ? { acceptsProposal: true } : {}) };
     // The wish to end the running section only brings the card; the section ends when the rider taps „Abschnitt beenden“.
-    const ending = fromRider && a.ends ? activeBlock(this.deps.store.all(id, 'block'), dateKey(now)) : null;
+    const ending = fromRider && a.ends ? takenBlock(this.deps.store.all(id, 'block'), dateKey(now)) : null;
     if (ending) msg.endBlock = ending.id;
     // Only the rider's own words propose a change for the next workout.
     if (fromRider && a.draft) {
@@ -614,11 +656,18 @@ export class ChatCoach {
       const thread = chatThread(this.deps.store.all(id, 'chat'));
       // Next week belongs to a fixed section: its plan stands, so Bo proposes no other week unless the person asks.
       const inBlock = activeBlock(this.deps.store.all(id, 'block'), addDays(mondayOf(dateKey(now)), 7)) !== null;
-      const prompt = this.prompt(id, thread.slice(-CHAT_CONTEXT), now, inBlock
+      // The monthly review of today left a section to decide on: a second plan for the same week beside it would only confuse.
+      const waits = !inBlock && thread.some((m) => {
+        const r = m.block && dateKey(m.atMs) === dateKey(now) ? this.deps.store.all(id, 'block').find((x) => x.id === m.block && !x.deleted) : undefined;
+        return !!r && readBlock(r.body)?.state === 'proposed';
+      });
+      const prompt = this.prompt(id, thread.slice(-CHAT_CONTEXT), now, waits
+        ? 'Das ist das Wochengespräch, die Person hat dir gerade nicht geschrieben. Blick in einem Halbsatz auf die letzte Woche zurück, ohne Schuld. In deinem Monatsrückblick von heute wartet ein fester Abschnitt auf ihre Antwort, er würde auch die nächste Woche festlegen. Erinnere kurz daran, sag, dass du ihr sonst gern nur die nächste Woche vorschlägst, und gib proposal null.'
+        : inBlock
         ? 'Das ist das Wochengespräch, die Person hat dir gerade nicht geschrieben. Blick in einem Halbsatz auf die letzte Woche zurück, ohne Schuld. Die nächste Woche steht im festen Abschnitt schon fest (wocheNaechste); sag kurz, was kommt, und gib proposal null.'
         : 'Das ist das Wochengespräch, die Person hat dir gerade nicht geschrieben. Blick in einem Halbsatz auf die letzte Woche zurück, ohne Schuld, und schlag die nächste Woche vor (wocheNaechste). Frag kurz, ob es so passt.');
       const msg = await this.answer(id, prompt, now, false);
-      if (inBlock) delete msg.proposal;
+      if (inBlock || waits) delete msg.proposal;
       this.put(id, { ...msg, push: true });
       return true;
     } catch { return false; } finally { this.busy.delete(id); }
@@ -773,6 +822,7 @@ export class ChatCoach {
       .map((d) => ({ date: d.date, tag: weekday(d.date), minuten: Object.fromEntries(Object.entries(d.minutes).filter(([, m]) => m > 0)), hart: d.hardness, beine: d.legs }))
       .filter((d) => Object.keys(d.minuten).length > 0);
     const running = activeBlock(this.deps.store.all(id, 'block'), today);
+    const upcoming = running ? null : takenBlock(this.deps.store.all(id, 'block'), today);
     const runningWeek = running ? blockWeek(running, today) : null;
     const catalog = running ? this.catalogOf(id) : [];
     const titleOf = (c: string) => catalog.find((e) => e.id === c)?.title ?? c;
@@ -793,9 +843,29 @@ export class ChatCoach {
         dataBlock('abschnitt', { woche: runningWeek.n, von: runningWeek.of, leichteWoche: runningWeek.light, vorlagen: running.templates.map((t) => ({ name: t.name, kern: t.core.map((c) => titleOf(c)) })), bis: running.end }),
         'Im festen Abschnitt bleibt der Rhythmus; schlag eine andere Woche nur auf Wunsch vor.',
       ] : []),
-      dataBlock('verlauf', thread.map((m) => ({ von: m.role === 'rider' ? 'person' : 'coach', text: m.text, ...(m.proposal ? { vorschlagFuerWoche: m.proposal.weekStart } : {}), ...(m.takes ? { hatUebernommen: true } : {}), ...(m.declines ? { hatAbgelehnt: true } : {}), ...(m.undoes ? { hatZurueckgenommen: true } : {}) }))),
+      ...(upcoming ? [dataBlock('abschnitt', { beginntAm: upcoming.start, bis: upcoming.end })] : []),
+      dataBlock('offeneAuftraege', openTasks(this.deps.store.all(id, 'task'), now).filter((t) => t.from === 'chat').map((t) => ({ coach: t.to, text: t.text, ...(t.forDate ? { fuerTag: t.forDate } : {}) }))),
+      dataBlock('verlauf', this.history(id, thread, plans)),
       instruction,
     ].join('\n');
+  }
+
+  /** The chat for the prompt: how each week proposal stands, and the tap on a fixed section, which leaves no message of its own. */
+  private history(id: string, thread: ChatEntry[], plans: TrackedRecord[]): object[] {
+    const whole = chatThread(this.deps.store.all(id, 'chat'));
+    const blocks = this.deps.store.all(id, 'block');
+    const lines = thread.map((m) => ({ atMs: m.atMs, line: {
+      von: m.role === 'rider' ? 'person' : 'coach', text: m.text,
+      ...(m.proposal ? { vorschlagFuerWoche: m.proposal.weekStart, stand: STAND[weekProposalState(whole, m, plans)] } : {}),
+      ...(m.block ? { schlaegtFestenAbschnittVor: true } : {}),
+      ...(m.takes ? { hatUebernommen: true } : {}), ...(m.declines ? { hatAbgelehnt: true } : {}), ...(m.undoes ? { hatZurueckgenommen: true } : {}),
+    } }));
+    const taps = thread.flatMap((m) => {
+      const r = m.block ? blocks.find((x) => x.id === m.block && !x.deleted) : undefined;
+      const b = r ? readBlock(r.body) : null;
+      return b?.state === 'active' && b.frameMs !== undefined ? [{ atMs: b.frameMs, line: { von: 'person', text: `Festen Abschnitt bis ${b.end} übernommen.`, hatUebernommen: true } }] : [];
+    });
+    return [...lines, ...taps].sort((a, b) => a.atMs - b.atMs).map((x) => x.line);
   }
 
   /** Writes a coach message the rider did not ask for. */

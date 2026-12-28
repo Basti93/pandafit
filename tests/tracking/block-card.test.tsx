@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BlockCard } from '../../src/tracking/ui/BlockCard';
+import { CoachChat } from '../../src/tracking/ui/CoachChat';
+import { blockEndWrites, blockTakeWrites } from '../../src/shared/block-take';
+import { weekDates } from '../../src/shared/week-plan';
 import { openProposals } from '../../src/tracking/ui/chat-open';
 import { blockRecord, type BlockBody, type BlockDay } from '../../src/shared/block';
 import { chatThread } from '../../src/shared/chat';
@@ -29,7 +32,7 @@ const open = (map: Map<string, TrackedRecord>) => {
   return openProposals(chatThread(recs), [], [], [], '2026-11-23', recs.filter((r) => r.kind === 'block'));
 };
 const take = async () => {
-  const b = (await screen.findByRole('button', { name: 'Übernehmen' })) as HTMLButtonElement;
+  const b = (await screen.findByRole('button', { name: 'Abschnitt übernehmen' })) as HTMLButtonElement;
   await waitFor(() => expect(b.disabled).toBe(false));
   fireEvent.click(b);
 };
@@ -37,6 +40,7 @@ const take = async () => {
 it('zeigt den Vorschlag mit Datum, Vorlagen und Wochenrhythmus', async () => {
   setup();
   await screen.findByText('Fester Abschnitt bis 27. Dez.');
+  expect(screen.getByText('Er legt 4 Wochen auf einmal fest, ab 30. Nov. läuft jede Woche gleich.')).toBeTruthy();
   expect(screen.getByText(/Oberkörper A mit/)).toBeTruthy();
   expect(screen.getByText(/Unterkörper B mit/)).toBeTruthy();
   expect(screen.getByRole('list', { name: /Wochenrhythmus/ })).toBeTruthy();
@@ -81,7 +85,7 @@ it('zwei schnelle Taps übernehmen einmal, Rückgängig stellt den alten Wochenp
   const old: TrackedRecord = { kind: 'weekplan', id: '2026-12-07', updatedMs: 10, deleted: false, body: { weekStart: '2026-12-07', days: [] } };
   const f = setup([...seed(), old]);
   f.state.delayMs = 5;
-  const b = (await screen.findByRole('button', { name: 'Übernehmen' })) as HTMLButtonElement;
+  const b = (await screen.findByRole('button', { name: 'Abschnitt übernehmen' })) as HTMLButtonElement;
   await waitFor(() => expect(b.disabled).toBe(false));
   fireEvent.click(b);
   fireEvent.click(b);
@@ -123,9 +127,11 @@ it('bietet nach einem verweigerten Rückgängig an, den Abschnitt zu beenden', a
   fireEvent.click(end);
   await waitFor(() => expect(f.map.get('block:block-m1')!.body).toMatchObject({ state: 'ended' }));
   expect(readFrame(f.map.get('frame:frame')!.body)?.mode).toBe('spontaneous');
+  // The untouched weeks of the section go with it.
+  expect(['2026-11-30', '2026-12-14', '2026-12-21'].map((w) => f.map.get(`weekplan:${w}`)!.deleted)).toEqual([true, true, true]);
   // The changed week plan stays as the person left it.
   expect(f.map.get('weekplan:2026-12-07')!.body).toMatchObject({ days: [] });
-  const lines = [...f.map.values()].filter((r) => r.kind === 'chat' && (r.body as { text: string }).text === 'Gut, der feste Abschnitt ist beendet. Dein Ziel bleibt.');
+  const lines = [...f.map.values()].filter((r) => r.kind === 'chat' && (r.body as { text: string }).text === 'Gut, der feste Abschnitt ist beendet, und seine Pläne für die nächsten Wochen sind weg. Dein Ziel bleibt.');
   expect(lines).toHaveLength(1);
   expect(lines[0]!.body).toMatchObject({ role: 'coach' });
   expect(f.state.puts.filter((r) => r.kind === 'block' && (r.body as { state: string }).state === 'ended')).toHaveLength(1);
@@ -154,4 +160,20 @@ it('beendet den laufenden Abschnitt auf Wunsch im Chat', async () => {
   expect(readFrame(f.map.get('frame:frame')!.body)?.mode).toBe('spontaneous');
   await screen.findByText('Der feste Abschnitt ist zu Ende.');
   expect(screen.queryByRole('button', { name: 'Abschnitt beenden' })).toBeNull();
+});
+
+it('beendet früh: die laufende Woche bleibt, die späteren Wochen gehen', () => {
+  const writes = blockTakeWrites({ block: blockRecord('block-m1', proposed, 1), frame: [], plans: [], msgId: 'm1', today: '2026-11-30', nowMs: NOW })!;
+  const end = blockEndWrites({ block: writes.at(-1)!, frame: [], nowMs: NOW + 1, early: { plans: writes, monday: '2026-12-07' } })!;
+  expect(end.filter((r) => r.kind === 'weekplan').map((r) => [r.id, r.deleted])).toEqual([['2026-12-14', true], ['2026-12-21', true]]);
+  expect(end.at(-1)!.body).toMatchObject({ state: 'ended' });
+});
+
+it('zeigt im Chat „Abschnitt beenden“ neben einem offenen Wochenvorschlag derselben Nachricht', async () => {
+  const running: BlockBody = { ...proposed, state: 'active', start: '2026-11-23', end: '2026-12-20' };
+  const proposal = { weekStart: '2026-11-23', days: weekDates('2026-11-23').map((date) => ({ date, sport: 'rest', hardness: 'easy', fixed: false })) };
+  const f = fakePort([blockRecord('block-m1', running, 3), { kind: 'chat', id: 'm9', updatedMs: NOW, deleted: false, body: { role: 'coach', text: 'Gerade gilt der Abschnitt.', atMs: NOW, proposal, endBlock: 'block-m1' } }]);
+  render(<CoachChat port={f.port} now={() => NOW} newId={() => 'x'} onClose={() => {}} />);
+  await screen.findByRole('button', { name: 'Übernehmen' });
+  await screen.findByRole('button', { name: 'Abschnitt beenden' });
 });
