@@ -144,7 +144,7 @@ export async function openIdb(account: string, factory: IDBFactory = indexedDB, 
           continue;
         }
         seq += 1; any = true; touched.add(r.kind);
-        records.put({ key, seq, rec: plan.keep, remote: origin.from === 'remote', serverMs: plan.serverMs, line: plan.line } satisfies Row);
+        records.put({ key, seq, rec: plan.keep, remote: origin.from === 'remote' && !plan.merged, serverMs: plan.serverMs, line: plan.line } satisfies Row);
       }
       if (any) { meta.put(seq, 'seq'); wrote = true; }
       await finished;

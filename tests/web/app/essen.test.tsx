@@ -8,6 +8,8 @@ import { addWeeks, DAY_LONG, dayIndex, itemKey, weekOf } from '../../../src/shar
 import type { LiveSocket } from '../../../src/web/live';
 import { monthOf, outOfSeasonNames } from '../../../src/shared/availability';
 import { EMPTY_STATE, type MealPlan } from '../../../src/shared/meals';
+import { DayMeals } from '../../../src/web/MealsScreen';
+import { fakePort } from '../../tracking/fake-port';
 import { ShoppingPage } from '../../../src/web/essen/ShoppingPage';
 import { NOW, json, boot, openMeal, pill } from './helpers';
 
@@ -123,6 +125,19 @@ describe('Essen on the phone', () => {
       const list = await screen.findByRole('list', { name: 'Essen heute' }, { timeout: 4000 });
       expect(list.querySelectorAll('svg.tk-meal use')).toHaveLength(3);
       expect(list.querySelector('svg[data-icon="essen"]')).toBeNull();
+    });
+
+    it('shows the new day after midnight when the app stays open', async () => {
+      let nowMs = new Date(2026, 10, 2, 22).getTime(); // Monday evening
+      const now = () => nowMs;
+      const on = (day: number, title: string) => ({ day, slot: 'abend', dish: dish(title), reuseOf: null, eaters: ['pa'], takeAlong: false });
+      const { port } = fakePort([{ ...mealPlan, id: 'week-2026-11-02', body: { ...(mealPlan.body as object), week: '2026-11-02', meals: [on(0, 'Chili'), on(1, 'Tomatensuppe')] } }]);
+      const view = () => <DayMeals port={port as never} now={now} onOpen={() => {}} />;
+      const { rerender } = render(view());
+      expect((await screen.findByRole('list', { name: 'Essen heute' })).textContent).toContain('Chili');
+      nowMs += 9 * 3_600_000;
+      rerender(view()); // the shell draws every minute
+      expect(screen.getByRole('list', { name: 'Essen heute' }).textContent).toContain('Tomatensuppe');
     });
 
     it('says rest and cook-ahead in words', async () => {
