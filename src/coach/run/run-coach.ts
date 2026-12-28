@@ -446,20 +446,22 @@ export class RunCoach {
 
   /**
    * From today on (tomorrow once today's run is done): new dates are created, changed ones deleted and created again, dates no
-   * longer planned deleted. Earlier dates are never touched.
+   * longer planned deleted. A workout that was uploaded but never got its day (no schedule id) is not on the watch: it is
+   * replaced too. Earlier dates are never touched.
    */
   private opsFor(ctx: Ctx, w: RunWeekBody, g: RunGarmin): WorkoutOps {
     const band = bandFor(ctx.maxHr);
     const from = this.doneOn(ctx.runs, ctx.today) !== null ? shift(ctx.today, 1) : ctx.today;
     const planned = w.runs.filter((r) => r.date >= from);
+    const onWatch = (date: string, fp: string | undefined): boolean => g.sent[date]?.fp === fp && g.sent[date]?.scheduleId != null;
     const del: WorkoutOps['delete'] = [];
     for (const [date, s] of Object.entries(g.sent)) {
       if (date < from) continue;
-      if (planned.find((r) => r.date === date)?.fp !== s.fp) del.push({ workoutId: s.workoutId, scheduleId: s.scheduleId });
+      if (!onWatch(date, planned.find((r) => r.date === date)?.fp)) del.push({ workoutId: s.workoutId, scheduleId: s.scheduleId });
     }
     const create: WorkoutOps['create'] = [];
     for (const r of planned) {
-      if (g.sent[r.date]?.fp === r.fp) continue;
+      if (onWatch(r.date, r.fp)) continue;
       const total = r.minutes * 60;
       let warmupS: number;
       let mainS: number;

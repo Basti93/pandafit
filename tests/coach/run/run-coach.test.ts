@@ -849,16 +849,32 @@ describe('sending to Garmin after confirmation', () => {
     confirm(fpNow());
     await coach.tick('pa');
     const [first] = sends[0]!.ops.create;
-    coach.sendResult('pa', W0, { status: 'failed', reason: 'reauth', deleted: [], created: [{ date: first!.date, workoutId: 'w1', scheduleId: null }] });
+    coach.sendResult('pa', W0, { status: 'failed', reason: 'reauth', deleted: [], created: [{ date: first!.date, workoutId: 'w1', scheduleId: 's1' }] });
     const g = week(W0)!.garmin!;
     expect(g).toMatchObject({ status: 'failed', reason: 'reauth' });
-    expect(g.sent).toEqual({ [first!.date]: { workoutId: 'w1', scheduleId: null, fp: week(W0)!.runs.find((r) => r.date === first!.date)!.fp } });
+    expect(g.sent).toEqual({ [first!.date]: { workoutId: 'w1', scheduleId: 's1', fp: week(W0)!.runs.find((r) => r.date === first!.date)!.fp } });
     // A new confirmation sends only what is missing.
     now += HOUR;
     confirm(fpNow());
     await coach.tick('pa');
     expect(sends[1]!.ops.create.map((c) => c.date)).not.toContain(first!.date);
     expect(sends[1]!.ops.delete).toEqual([]);
+  });
+
+  test('a workout that was uploaded but not put on its day is replaced by the next send', async () => {
+    const coach = garminCoach();
+    await coach.tick('pa');
+    confirm(fpNow());
+    await coach.tick('pa');
+    const ok = okFor(sends[0]!.ops);
+    const last = ok.created.at(-1)!;
+    coach.sendResult('pa', W0, { ...ok, status: 'failed', reason: 'rate-limit', created: [...ok.created.slice(0, -1), { ...last, scheduleId: null }] });
+    expect(week(W0)!.garmin).toMatchObject({ status: 'failed', reason: 'rate-limit' });
+    now += HOUR;
+    confirm(fpNow());
+    await coach.tick('pa');
+    expect(sends[1]!.ops.delete).toEqual([{ workoutId: last.workoutId, scheduleId: null }]);
+    expect(sends[1]!.ops.create.map((c) => c.date)).toEqual([last.date]);
   });
 
   test('a send cut off by a restart counts as failed and can be confirmed again', async () => {

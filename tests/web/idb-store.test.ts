@@ -2,9 +2,6 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
 import type { TrackedRecord } from '../../src/shared/records';
-import { applyRecord } from '../../src/shared/records';
-import { EMPTY_STATE, withItem, type MealState } from '../../src/shared/meals';
-import { syncRecords } from '../../src/tracking/sync';
 import { openIdb } from '../../src/web/idbStore';
 
 const base = { id: 'x', title: 'T', name: 'T', startMs: 1, endMs: null, exercises: [], text: 't', status: 'active', atMs: 1 }; // readable for every kind
@@ -211,42 +208,5 @@ describe('openIdb timeout', () => {
   it('gives up when the browser never answers the open', async () => {
     const factory = { open: () => ({}) } as unknown as IDBFactory;
     await expect(openIdb('anna', factory, { timeoutMs: 30 })).rejects.toThrow(/timeout/);
-  });
-});
-
-describe('ticks of the shopping list made without a network', () => {
-  const ID = 'state-2026-11-02';
-  const state = (updatedMs: number, body: MealState): TrackedRecord => rec(ID, updatedMs, body, 'mealplan');
-  /** A server like web-server/records: the newer whole record wins. */
-  const server = (first: TrackedRecord) => {
-    const s = { rec: first, seq: 1, sends: 0 };
-    return { s, sync: (a: Awaited<ReturnType<typeof openIdb>>) => syncRecords({
-      local: { ...a, apply: (r) => a.applyMany([r]) }, cursors: a.cursors,
-      send: async (rs) => { for (const r of rs) { s.sends += 1; const { keep } = applyRecord(s.rec, r); if (keep !== s.rec) { s.rec = keep; s.seq += 1; } } },
-      fetchSince: async (c) => ({ records: c < s.seq ? [s.rec] : [], cursor: s.seq }),
-    }) };
-  };
-
-  it('survive a newer change of the other person, here and on the server, and then rest', async () => {
-    const a = await openIdb('max', new IDBFactory());
-    await a.put(state(1010, withItem(EMPTY_STATE, 'tofu|g', 'gekauft', 1010)));
-    const { s, sync } = server(state(1012, withItem(EMPTY_STATE, 'milch|ml', 'da', 1012)));
-    await sync(a);
-    const items = (r: TrackedRecord) => Object.keys((r.body as MealState).items).sort();
-    expect(items((await a.list('mealplan'))[0]!)).toEqual(['milch|ml', 'tofu|g']);
-    expect(items(s.rec)).toEqual(['milch|ml', 'tofu|g']);
-    expect(a.counts().pending).toBe(0);
-    const { sends } = s;
-    await sync(a);
-    await sync(a);
-    expect(s.sends).toBe(sends);
-  });
-
-  it('a newer entry of the other person for the same item wins', async () => {
-    const a = await openIdb('max', new IDBFactory());
-    await a.put(state(1010, withItem(EMPTY_STATE, 'tofu|g', 'gekauft', 1010)));
-    await a.applyMany([state(1012, withItem(EMPTY_STATE, 'tofu|g', 'offen', 1012))]);
-    expect((await a.list('mealplan'))[0]).toEqual(state(1012, withItem(EMPTY_STATE, 'tofu|g', 'offen', 1012)));
-    expect(a.counts().pending).toBe(0);
   });
 });

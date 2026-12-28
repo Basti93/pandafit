@@ -3,6 +3,7 @@ import type { PutResult } from '../tracking/ports';
 import { lineAfterAck, planWrite, type WriteOrigin } from '../tracking/kept-copy';
 import type { SyncCursors } from '../tracking/sync';
 import { readable } from './validate';
+import { mergeStates, readMealState, weekOfRecordId } from '../shared/meals';
 
 export type Refusal = { id: string; reason: string };
 type Row = { key: string; seq: number; rec: TrackedRecord; /** Came from the server: not pending. */ remote?: boolean; /** See tracking/kept-copy. */ serverMs?: number; line?: number[] };
@@ -45,6 +46,21 @@ const req = <T>(r: IDBRequest<T>): Promise<T> => new Promise((resolve, reject) =
 
 /** No room on the device: asking again at once changes nothing. The store above shows "not saved" and tries at its own pace. */
 const isQuota = (e: unknown): boolean => typeof e === 'object' && e !== null && (e as { name?: string }).name === 'QuotaExceededError';
+
+const isMealState = (r: TrackedRecord): boolean => r.kind === 'mealplan' && !r.deleted && weekOfRecordId(r.id)?.part === 'state';
+
+/**
+ * A server version replacing this device's own version of a week's state (ticks made offline, older than the coach's
+ * last export): entry by entry, like the coach merges. What only the own version holds is written on top of the
+ * server's, as a new version to send. Null when the own version adds nothing.
+ */
+function mergedState(own: TrackedRecord, server: TrackedRecord): TrackedRecord | null {
+  if (!isMealState(own) || !isMealState(server)) return null;
+  const theirs = readMealState(server.body);
+  const merged = mergeStates(theirs, readMealState(own.body));
+  if (JSON.stringify(merged) === JSON.stringify(mergeStates(theirs, readMealState(undefined)))) return null;
+  return { ...server, updatedMs: server.updatedMs + 1, body: merged };
+}
 
 /** One IndexedDB database per account, so two people on one phone never see each other's data. */
 export async function openIdb(account: string, factory: IDBFactory = indexedDB, opts: { timeoutMs?: number } = {}): Promise<IdbStore> {
@@ -143,8 +159,9 @@ export async function openIdb(account: string, factory: IDBFactory = indexedDB, 
           if (have && plan.serverMs !== have.serverMs) records.put({ ...have, serverMs: plan.serverMs, line: plan.line } satisfies Row);
           continue;
         }
+        const merged = origin.from === 'remote' && have && !have.remote ? mergedState(have.rec, plan.keep) : null;
         seq += 1; any = true; touched.add(r.kind);
-        records.put({ key, seq, rec: plan.keep, remote: origin.from === 'remote' && !plan.merged, serverMs: plan.serverMs, line: plan.line } satisfies Row);
+        records.put({ key, seq, rec: merged ?? plan.keep, remote: origin.from === 'remote' && !merged, serverMs: plan.serverMs, line: plan.line } satisfies Row);
       }
       if (any) { meta.put(seq, 'seq'); wrote = true; }
       await finished;

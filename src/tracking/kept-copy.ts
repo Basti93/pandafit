@@ -1,5 +1,4 @@
 import { applyRecord, type LoggedWorkout, type TrackedRecord } from '../shared/records';
-import { mergeStates, readMealState, weekOfRecordId } from '../shared/meals';
 import type { PutResult } from './ports';
 
 export const KEPT_COPY_NOTE = 'aufbewahrte Kopie von einem anderen Gerät';
@@ -54,8 +53,6 @@ export type WritePlan = {
   incoming: TrackedRecord;
   /** The record that stays. */
   keep: TrackedRecord;
-  /** `keep` is neither version but both together: the server does not have it yet. */
-  merged: boolean;
   /** `keep` differs from what was held, so the store writes it. */
   replaces: boolean;
   overwritten: TrackedRecord | null;
@@ -89,17 +86,6 @@ function standsOn(w: TrackedRecord, heldMs: number): boolean {
 }
 
 /**
- * Two versions of a meal week's ticks meet: both devices' entries count, so ticks made without a network survive the other
- * person's change. Null when the version that stays already holds everything of the other one.
- */
-function mergedTicks(keep: TrackedRecord, lost: TrackedRecord): TrackedRecord | null {
-  if (keep.kind !== 'mealplan' || weekOfRecordId(keep.id)?.part !== 'state' || keep.deleted || lost.deleted) return null;
-  const mine = readMealState(keep.body);
-  const body = mergeStates(mine, readMealState(lost.body));
-  return JSON.stringify(body) === JSON.stringify(mergeStates(mine, mine)) ? null : { ...keep, updatedMs: keep.updatedMs + 1, body };
-}
-
-/**
  * The one conflict rule, for every store and every way a version gets replaced. `baseMs` says which server version a
  * record was made on, `ancestors` the ones before it on its line. A version made on the one being replaced, or on a
  * descendant of it, is a legit change, whatever it removed. Any other replacement with fewer confirmed sets is a
@@ -117,9 +103,7 @@ export function planWrite(have: Held | undefined, r: TrackedRecord, origin: Writ
     const line = have?.line ?? [];
     incoming = withBase(r, unseen ? origin.seenMs : have?.serverMs, unseen ? line.filter((m) => m < origin.seenMs!) : line);
   }
-  const { keep: winner, overwritten } = applyRecord(held, incoming);
-  const merged = origin.from === 'remote' && overwritten ? mergedTicks(winner, overwritten) : null;
-  const keep = merged ?? winner;
+  const { keep, overwritten } = applyRecord(held, incoming);
   const replaces = !held || keep !== held;
   const conflict = origin.from === 'remote' ? held !== undefined && !standsOn(incoming, held.updatedMs) : unseen;
   // The device knows the server has a version only when it takes it over or holds the same one, never from a download that lost.
@@ -129,7 +113,7 @@ export function planWrite(have: Held | undefined, r: TrackedRecord, origin: Writ
     ? onLine(typeof body?.baseMs === 'number' ? onLine(ancestorsOf(body), body.baseMs) : ancestorsOf(body), r.updatedMs)
     : takenOver ? onLine(have?.line ?? [], r.updatedMs) : have?.line;
   return {
-    incoming, keep, merged: merged !== null, replaces, overwritten,
+    incoming, keep, replaces, overwritten,
     serverMs: takenOver ? r.updatedMs : have?.serverMs,
     line,
     copy: held && replaces && conflict ? keptCopy(held, incoming) : null,
