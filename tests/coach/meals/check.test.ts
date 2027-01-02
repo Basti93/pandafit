@@ -36,6 +36,19 @@ describe('dislikes', () => {
     expect(fitsDislikes(d('Nudelsalat', ['Vollkornnudeln']), { dislikes: [], intolerances: ['Gluten'] })).toBe(false);
     expect(fitsDislikes(d('Linsensuppe', ['Rote Linsen']), { dislikes: [], intolerances: ['Gluten', 'Laktose'] })).toBe(true);
   });
+
+  it('a peanut intolerance blocks peanuts in singular and plural, however it is written', () => {
+    for (const t of ['Erdnuss', 'Erdnüsse', 'Erdnussallergie']) {
+      const s = { dislikes: [], intolerances: [t] };
+      expect(fitsDislikes(d('Salat mit Erdnüssen', ['Salat']), s), t).toBe(false);
+      expect(fitsDislikes(d('Bowl', ['Geröstete Erdnüsse']), s), t).toBe(false);
+      expect(fitsDislikes(d('Nudeln', ['Erdnussmus']), s), t).toBe(false);
+      expect(fitsDislikes(d('Erdnuss-Nudeln', ['Nudeln']), s), t).toBe(false);
+      expect(fitsDislikes(d('Linsensuppe', ['Rote Linsen']), s), t).toBe(true);
+    }
+    const s = { diet: 'vegetarisch' as const, dislikes: [], intolerances: ['Erdnüsse'] };
+    for (const id of ['erdnuss-nudeln', 'soja-bowl']) expect(fitsEveryone(RECIPES.find((r) => r.id === id)!, [s]), id).toBe(false);
+  });
 });
 
 describe('diet', () => {
