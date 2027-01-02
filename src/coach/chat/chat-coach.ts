@@ -822,7 +822,8 @@ export class ChatCoach {
       .map((d) => ({ date: d.date, tag: weekday(d.date), minuten: Object.fromEntries(Object.entries(d.minutes).filter(([, m]) => m > 0)), hart: d.hardness, beine: d.legs }))
       .filter((d) => Object.keys(d.minuten).length > 0);
     const running = activeBlock(this.deps.store.all(id, 'block'), today);
-    const upcoming = running ? null : takenBlock(this.deps.store.all(id, 'block'), today);
+    const taken = takenBlock(this.deps.store.all(id, 'block'), today);
+    const upcoming = taken && taken.id !== running?.id ? taken : null;
     const runningWeek = running ? blockWeek(running, today) : null;
     const catalog = running ? this.catalogOf(id) : [];
     const titleOf = (c: string) => catalog.find((e) => e.id === c)?.title ?? c;
@@ -843,7 +844,7 @@ export class ChatCoach {
         dataBlock('abschnitt', { woche: runningWeek.n, von: runningWeek.of, leichteWoche: runningWeek.light, vorlagen: running.templates.map((t) => ({ name: t.name, kern: t.core.map((c) => titleOf(c)) })), bis: running.end }),
         'Im festen Abschnitt bleibt der Rhythmus; schlag eine andere Woche nur auf Wunsch vor.',
       ] : []),
-      ...(upcoming ? [dataBlock('abschnitt', { beginntAm: upcoming.start, bis: upcoming.end })] : []),
+      ...(upcoming ? [dataBlock(running ? 'naechsterAbschnitt' : 'abschnitt', { beginntAm: upcoming.start, bis: upcoming.end })] : []),
       dataBlock('offeneAuftraege', openTasks(this.deps.store.all(id, 'task'), now).filter((t) => t.from === 'chat').map((t) => ({ coach: t.to, text: t.text, ...(t.forDate ? { fuerTag: t.forDate } : {}) }))),
       dataBlock('verlauf', this.history(id, thread, plans)),
       instruction,
