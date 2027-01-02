@@ -120,10 +120,13 @@ export function activeBlock(records: readonly TrackedRecord[], today: string): (
   return best;
 }
 
-/** The section that runs on `today`, else the taken one that starts next: that is what the rider has said yes to. */
+/**
+ * The taken section that starts next, else the one that runs on `today`: that is what the rider has said yes to last.
+ * One can only be taken to start after the running one ends, so beside a running section the next one is the newer yes.
+ */
 export function takenBlock(records: readonly TrackedRecord[], today: string): (BlockBody & { id: string }) | null {
   const starts = records.flatMap((r) => { const b = r.kind === 'block' && !r.deleted ? readBlock(r.body) : null; return b?.state === 'active' && b.start && b.start > today ? [b.start] : []; }).sort();
-  return activeBlock(records, today) ?? (starts[0] ? activeBlock(records, starts[0]) : null);
+  return (starts[0] ? activeBlock(records, starts[0]) : null) ?? activeBlock(records, today);
 }
 
 /** Week number `n` of `of`, counted from the start; the last week is the light one. */

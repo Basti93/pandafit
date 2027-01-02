@@ -125,6 +125,17 @@ describe('a section taken by mistake', () => {
     expect(prompt).toContain('"beginntAm":"2026-11-09"');
     expect(reply(s).endBlock).toBe('block-b');
   });
+  it('beside a section that ends this week, the card ends the one taken next, and Bo sees it', async () => {
+    const ending: TrackedRecord = { kind: 'block', id: 'block-a', updatedMs: 1, deleted: false, body: { ...(block().body as object), state: 'active', start: '2026-10-05', end: '2026-11-08', priorMode: 'week' } };
+    const s = seed();
+    s.put('p', ending);
+    const writes = blockTakeWrites({ block: s.recs.get('block:block-b')!, frame: [], plans: s.all('p', 'weekplan'), blocks: s.all('p', 'block'), msgId: 'b', today: '2026-11-04', nowMs: NOW - 6000 });
+    expect(writes).not.toBeNull();
+    for (const w of writes!) s.put('p', w);
+    const [prompt] = await tick(s, answer({ endsBlock: true }));
+    expect(reply(s).endBlock).toBe('block-b');
+    expect(prompt).toContain('"beginntAm":"2026-11-09"');
+  });
   it('the prompt says what to do', () => expect(CHAT_SYSTEM_PROMPT).toContain('sie habe das Falsche bestätigt'));
 });
 
