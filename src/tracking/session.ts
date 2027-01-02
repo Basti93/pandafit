@@ -10,6 +10,7 @@ import { extendDown, ladderFrom, snapDown, type Ladder, type LoadStepOverrides }
 import { tidyGroups, contiguousGroups } from '../shared/superset';
 import { warmupRamp, workingWeightOf } from '../shared/warmup';
 import { restAfterSet, restChoices, restExtendS } from '../shared/rest';
+import { gymMinutes } from '../shared/duration';
 import { applyNextChanges, LIGHTER_PCT, listedIds, type NextChange } from '../shared/changes';
 import { placesOf } from './placement';
 import { repRangeOf } from '../shared/muscle-targets';
@@ -428,7 +429,8 @@ const LATE_FIRST_SET_MS = 3 * 3600_000;
 
 /**
  * Asks before anything is dropped. 'discard' only works when no set is confirmed; otherwise it is ignored and the
- * normal question comes. A workout whose last confirmed set is over 6 hours old ends at that set, not now.
+ * normal question comes. A workout whose last confirmed set is over 6 hours old ends at that set, not now; one without any
+ * confirmed set started over 6 hours ago ends after the plan's estimated length (see shared/duration) from its start.
  */
 export function finish(w: TrackedWorkout, nowMs: number, choice?: FinishChoice): FinishResult {
   const sets = w.exercises.flatMap((e) => e.sets);
@@ -440,8 +442,9 @@ export function finish(w: TrackedWorkout, nowMs: number, choice?: FinishChoice):
     return choice === 'discard' ? { status: 'discard' } : { status: 'ask', question: 'nothing-confirmed' };
   }
   if (open > 0 && !choice) return { status: 'ask', question: 'open-sets', open };
-  const last = confirmed ? Math.max(...doneTimes) : null;
-  const endMs = last !== null && nowMs - last > STALE_OPEN_MS ? last : nowMs;
+  // Nothing confirmed: the start stands in for the last set, and a stale workout ends after the plan's estimated length from it.
+  const last = confirmed ? Math.max(...doneTimes) : w.startMs + gymMinutes({ exercises: w.exercises.map((e) => ({ ...e, restS: e.restS ?? null })) }) * 60_000;
+  const endMs = nowMs - (confirmed ? last : w.startMs) > STALE_OPEN_MS ? Math.min(last, nowMs) : nowMs;
   const exercises = choice === 'complete'
     ? w.exercises.map((e) => {
       // Open sets are entered as shown: an empty one takes its preset, like a tap on the check.

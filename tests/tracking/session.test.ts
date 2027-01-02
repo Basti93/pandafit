@@ -192,6 +192,20 @@ test('finishing a workout left open for hours ends it at its last confirmed set,
   expect(fresh.status === 'finished' && fresh.workout.endMs).toBe(1_000_000 + 2 * H);
 });
 
+test('completing a workout left open for hours without any confirmed set gives it a plausible length, not the hours', () => {
+  const H = 3_600_000;
+  const base = startFromPlan(plan, [], 100 * H, 'w1');
+  const r = finish(base, 114 * H, 'complete'); // started 18:00, all sets marked done the next morning at 08:00
+  expect(r.status).toBe('finished');
+  if (r.status !== 'finished') return;
+  expect(r.workout.startMs).toBe(100 * H);
+  expect(r.workout.endMs!).toBeGreaterThan(100 * H);
+  expect(r.workout.endMs! - r.workout.startMs).toBeLessThanOrEqual(3 * H);
+  expect(r.workout.exercises[0].sets.every((s) => s.doneMs === r.workout.endMs)).toBe(true);
+  const fresh = finish(base, 101 * H, 'complete');
+  expect(fresh.status === 'finished' && fresh.workout.endMs).toBe(101 * H);
+});
+
 test('a workout left open long before its first set is dated by that set; a normal one keeps its start', () => {
   const H = 3_600_000;
   const base = { ...startFromPlan(plan, [], 100 * H, 'w1') };
